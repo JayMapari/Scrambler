@@ -54,11 +54,11 @@ export const sampleRequirements: Requirement[] = [
   },
   {
     id: "content-format",
-    title: "Confirm product content owner and file format",
+    title: "Confirm product count, image format, and description owner",
     status: "Missing",
     sourceIds: ["request-3"],
-    explanation: "The request names product descriptions and images, but gives no file format or upload owner.",
-    followUp: "Ask who will deliver the files, in which format, and who will upload them.",
+    explanation: "The client plans to provide descriptions and images, but the request does not state how many products there are, what image format to use, or who writes the descriptions.",
+    followUp: "Ask for the product count, preferred image format, and who will write the product descriptions.",
   },
   {
     id: "modern-definition",
@@ -85,12 +85,28 @@ export const sampleRequirements: Requirement[] = [
     followUp: "Keep this outside the first-release scope unless the client changes the decision.",
   },
   {
+    id: "product-search",
+    title: "Product search",
+    status: "Unmentioned",
+    sourceIds: [],
+    explanation: "Search is not mentioned in the request. This is not an approved requirement.",
+    followUp: "Only add search to scope after a reviewer proposes it and the client approves it.",
+  },
+  {
     id: "product-reviews",
     title: "Product reviews",
     status: "Unmentioned",
     sourceIds: [],
     explanation: "Product reviews do not appear in the request. This is not an approved requirement.",
     followUp: "Only add it to scope after a reviewer proposes it and the client approves it.",
+  },
+  {
+    id: "wishlists",
+    title: "Wishlists",
+    status: "Unmentioned",
+    sourceIds: [],
+    explanation: "Wishlists are not mentioned in the request. This is not an approved requirement.",
+    followUp: "Only add wishlists to scope after a reviewer proposes them and the client approves them.",
   },
 ];
 

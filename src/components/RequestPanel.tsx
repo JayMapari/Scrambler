@@ -44,6 +44,7 @@ export function RequestPanel({ sentences, highlightedSourceIds, onSelectSentence
             return (
               <button
                 key={sentence.id}
+                data-source-id={sentence.id}
                 type="button"
                 aria-pressed={highlighted}
                 onClick={() => onSelectSentence(sentence.id)}

@@ -1,17 +1,32 @@
-import { Check, ChevronDown, ChevronRight, CircleHelp, Link2, Sparkles } from "lucide-react";
-import type { Requirement, RequirementStatus, SectionId } from "../types";
-import { StatusPill } from "./StatusPill";
-
-type ActionKind = "confirm" | "propose" | "question" | "source";
+import { CircleHelp, Search, Sparkles } from "lucide-react";
+import { filterRequirements } from "../data/filterRequirements";
+import type {
+  Requirement,
+  RequirementAction,
+  RequirementStatus,
+  RequirementStatusFilter,
+  SectionId,
+  SourceSentence,
+} from "../types";
+import { EmptyState } from "./EmptyState";
+import { RequirementRow } from "./RequirementRow";
 
 interface RequirementPanelProps {
   section: SectionId;
   requirements: Requirement[];
+  sourceSentences: SourceSentence[];
   statusFor: (requirement: Requirement) => RequirementStatus;
   expandedId: string | null;
   activeId: string | null;
+  searchQuery: string;
+  statusFilter: RequirementStatusFilter;
+  clarificationId: string | null;
+  onSearchQueryChange: (query: string) => void;
+  onStatusFilterChange: (status: RequirementStatusFilter) => void;
   onToggle: (requirement: Requirement) => void;
-  onAction: (requirement: Requirement, action: ActionKind) => void;
+  onAction: (requirement: Requirement, action: RequirementAction) => void;
+  onQuestionSave: (requirement: Requirement, summary: string) => void;
+  onQuestionCancel: () => void;
 }
 
 const sectionCopy: Record<SectionId, { title: string; description: string }> = {
@@ -33,36 +48,38 @@ const sectionCopy: Record<SectionId, { title: string; description: string }> = {
   },
 };
 
-const borderClasses: Record<RequirementStatus, string> = {
-  Confirmed: "border-status-confirmed/35 border-solid",
-  Assumed: "border-status-assumed/40 border-dashed",
-  Proposed: "border-status-proposed/40 border-dashed",
-  Missing: "border-status-missing/40 border-dotted",
-  Ambiguous: "border-status-ambiguous/40 border-dotted",
-  Conflicting: "border-status-conflicting/35 border-solid",
-  Excluded: "border-status-excluded/35 border-solid",
-  Unmentioned: "border-status-unmentioned/35 border-dotted",
-};
-
-function actionFor(status: RequirementStatus): { label: string; action: ActionKind; icon: "check" | "question" | "sparkles" } {
-  if (status === "Assumed") return { label: "Confirm assumption", action: "confirm", icon: "check" };
-  if (status === "Proposed") return { label: "Confirm proposal", action: "confirm", icon: "check" };
-  if (status === "Excluded" || status === "Unmentioned") {
-    return { label: "Propose for review", action: "propose", icon: "sparkles" };
-  }
-  return { label: "Draft client question", action: "question", icon: "question" };
-}
+const statusOptions: RequirementStatusFilter[] = [
+  "All",
+  "Confirmed",
+  "Assumed",
+  "Proposed",
+  "Missing",
+  "Ambiguous",
+  "Conflicting",
+  "Excluded",
+  "Unmentioned",
+];
 
 export function RequirementPanel({
   section,
   requirements,
+  sourceSentences,
   statusFor,
   expandedId,
   activeId,
+  searchQuery,
+  statusFilter,
+  clarificationId,
+  onSearchQueryChange,
+  onStatusFilterChange,
   onToggle,
   onAction,
+  onQuestionSave,
+  onQuestionCancel,
 }: RequirementPanelProps) {
   const copy = sectionCopy[section];
+  const visibleRequirements = filterRequirements(requirements, statusFor, statusFilter, searchQuery, sourceSentences);
+  const filtersActive = searchQuery.trim().length > 0 || statusFilter !== "All";
 
   return (
     <section aria-labelledby="requirements-heading" className="min-w-0 rounded-xl border border-line bg-surface shadow-soft">
@@ -70,7 +87,9 @@ export function RequirementPanel({
         <div>
           <div className="mb-1 flex items-center gap-2">
             <h2 id="requirements-heading" className="text-base font-bold tracking-[-0.025em]">{copy.title}</h2>
-            <span className="rounded-md bg-page px-2 py-0.5 text-[10px] font-semibold text-ink-secondary">{requirements.length}</span>
+            <span className="rounded-md bg-page px-2 py-0.5 text-[10px] font-semibold text-ink-secondary">
+              {visibleRequirements.length}{visibleRequirements.length !== requirements.length ? ` / ${requirements.length}` : ""}
+            </span>
           </div>
           <p className="max-w-lg text-xs leading-relaxed text-ink-secondary">{copy.description}</p>
         </div>
@@ -80,89 +99,63 @@ export function RequirementPanel({
         </span>
       </div>
 
-      <div className="app-scrollbar max-h-[calc(100vh-270px)] min-h-[340px] space-y-2 overflow-y-auto p-3 sm:p-4">
-        {requirements.length === 0 ? (
-          <div className="grid min-h-56 place-items-center rounded-lg border border-dashed border-line bg-page/60 p-6 text-center">
-            <div>
-              <CircleHelp size={22} className="mx-auto mb-2 text-ink-secondary" aria-hidden="true" />
-              <p className="text-sm font-semibold">Nothing to review here</p>
-              <p className="mt-1 text-xs text-ink-secondary">There are no sample items in this section.</p>
-            </div>
-          </div>
-        ) : (
-          requirements.map((requirement, index) => {
-            const status = statusFor(requirement);
-            const expanded = expandedId === requirement.id;
-            const active = activeId === requirement.id;
-            const primaryAction = actionFor(status);
-            const hasSource = requirement.sourceIds.length > 0;
-            return (
-              <article
-                key={requirement.id}
-                className={`overflow-hidden rounded-lg border bg-surface transition-colors duration-150 ${borderClasses[status]} ${active ? "shadow-sm ring-1 ring-accent-violet/15" : ""}`}
-              >
-                <button
-                  type="button"
-                  aria-expanded={expanded}
-                  aria-controls={`requirement-details-${requirement.id}`}
-                  onClick={() => onToggle(requirement)}
-                  className="flex min-h-11 w-full items-center gap-2.5 px-2.5 py-2 text-left hover:bg-page/60 sm:px-3"
-                >
-                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-page text-[9px] font-semibold text-ink-secondary" aria-hidden="true">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-semibold leading-4 text-ink-primary">{requirement.title}</span>
-                    <span className="mt-0.5 flex items-center gap-1 text-[9px] leading-3 text-ink-secondary">
-                      <Link2 size={10} aria-hidden="true" />
-                      {hasSource ? `${requirement.sourceIds.length} source ${requirement.sourceIds.length === 1 ? "sentence" : "sentences"}` : "No source in request"}
-                    </span>
-                  </span>
-                  <StatusPill status={status} />
-                  {expanded ? (
-                    <ChevronDown size={16} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-                  ) : (
-                    <ChevronRight size={16} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-                  )}
-                </button>
+      <div className="grid gap-2 border-b border-line px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-4">
+        <label className="relative block min-w-0">
+          <span className="sr-only">Search requirements and client request</span>
+          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-secondary" aria-hidden="true" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+            placeholder="Search requirements or request"
+            className="min-h-10 w-full rounded-lg border border-line bg-surface py-2 pl-9 pr-3 text-xs text-ink-primary outline-none placeholder:text-ink-secondary/75 focus-visible:border-accent-violet focus-visible:ring-2 focus-visible:ring-accent-violet/15"
+          />
+        </label>
+        <label className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-xs text-ink-secondary focus-within:border-accent-violet focus-within:ring-2 focus-within:ring-accent-violet/15">
+          <span className="shrink-0">Status</span>
+          <select
+            aria-label="Filter requirements by status"
+            value={statusFilter}
+            onChange={(event) => onStatusFilterChange(event.currentTarget.value as RequirementStatusFilter)}
+            className="min-w-0 bg-transparent py-2 font-semibold text-ink-primary outline-none"
+          >
+            {statusOptions.map((status) => <option key={status} value={status}>{status === "All" ? "All statuses" : status}</option>)}
+          </select>
+        </label>
+      </div>
 
-                {expanded && (
-                  <div id={`requirement-details-${requirement.id}`} className="border-t border-line bg-page/45 px-3.5 py-3 sm:px-4">
-                    <p className="text-xs leading-relaxed text-ink-primary">{requirement.explanation}</p>
-                    <p className="mt-2 text-[11px] leading-relaxed text-ink-secondary">{requirement.followUp}</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {status === "Confirmed" ? (
-                        <span className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-status-confirmed-tint px-3 text-xs font-semibold text-status-confirmed">
-                          <Check size={14} aria-hidden="true" />
-                          Confirmed by a sample reviewer
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => onAction(requirement, primaryAction.action)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-button-start to-accent-indigo px-3 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 active:brightness-95"
-                        >
-                          {primaryAction.icon === "check" && <Check size={14} aria-hidden="true" />}
-                          {primaryAction.icon === "question" && <CircleHelp size={14} aria-hidden="true" />}
-                          {primaryAction.icon === "sparkles" && <Sparkles size={14} aria-hidden="true" />}
-                          {primaryAction.label}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onAction(requirement, "source")}
-                        disabled={!hasSource}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-semibold text-ink-secondary transition hover:bg-page hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <Link2 size={13} aria-hidden="true" />
-                        View source
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </article>
-            );
-          })
+      <div data-requirements-scroll className="app-scrollbar max-h-[calc(100vh-330px)] min-h-[340px] space-y-2 overflow-y-auto p-3 sm:p-4">
+        {visibleRequirements.length === 0 ? (
+          <EmptyState
+            icon={filtersActive ? Search : CircleHelp}
+            title={filtersActive ? "No matching requirements" : "Nothing to review here"}
+            description={filtersActive
+              ? "Try another search or status filter."
+              : "There are no sample items in this section."}
+            action={filtersActive ? {
+              label: "Clear filters",
+              onClick: () => {
+                onSearchQueryChange("");
+                onStatusFilterChange("All");
+              },
+            } : undefined}
+          />
+        ) : (
+          visibleRequirements.map((requirement, index) => (
+            <RequirementRow
+              key={requirement.id}
+              requirement={requirement}
+              status={statusFor(requirement)}
+              ordinal={index + 1}
+              expanded={expandedId === requirement.id}
+              active={activeId === requirement.id}
+              clarificationOpen={clarificationId === requirement.id}
+              onToggle={() => onToggle(requirement)}
+              onAction={(action) => onAction(requirement, action)}
+              onQuestionSave={(summary) => onQuestionSave(requirement, summary)}
+              onQuestionCancel={onQuestionCancel}
+            />
+          ))
         )}
       </div>
     </section>

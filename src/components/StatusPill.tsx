@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import type { RequirementStatus } from "../types";
 
 const statusClasses: Record<RequirementStatus, string> = {
@@ -20,7 +21,11 @@ export function StatusPill({ status }: StatusPillProps) {
     <span
       className={`inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-full border border-current/15 px-2.5 py-1 text-[10px] font-semibold leading-none ${statusClasses[status]}`}
     >
-      <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+      {status === "Confirmed" ? (
+        <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+      ) : (
+        <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+      )}
       {status}
     </span>
   );

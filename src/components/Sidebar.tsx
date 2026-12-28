@@ -7,12 +7,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ScramblerLogo } from "./ScramblerLogo";
+import { ScramblerProgressLogo } from "./ScramblerProgressLogo";
 import type { SectionId } from "../types";
 
 interface SidebarProps {
   activeSection: SectionId;
   onSectionChange: (section: SectionId) => void;
   counts: Record<SectionId, number>;
+  resolvedCount: number;
+  totalCount: number;
 }
 
 const navigation: Array<{ id: SectionId; label: string; icon: LucideIcon }> = [
@@ -22,9 +25,9 @@ const navigation: Array<{ id: SectionId; label: string; icon: LucideIcon }> = [
   { id: "history", label: "Decision history", icon: FileClock },
 ];
 
-export function Sidebar({ activeSection, onSectionChange, counts }: SidebarProps) {
+export function Sidebar({ activeSection, onSectionChange, counts, resolvedCount, totalCount }: SidebarProps) {
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-line bg-surface px-4 py-4 lg:min-h-screen lg:w-[244px] lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
+    <aside className="flex w-full min-w-0 shrink-0 flex-col border-b border-line bg-surface px-4 py-4 lg:min-h-screen lg:w-[244px] lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
       <a
         href="#main-content"
         className="mb-5 flex w-fit items-center gap-3 rounded-lg text-ink-primary no-underline lg:mb-8"
@@ -45,7 +48,7 @@ export function Sidebar({ activeSection, onSectionChange, counts }: SidebarProps
       <p className="mb-2 hidden px-2 text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary lg:block">
         Review
       </p>
-      <nav aria-label="Project sections" className="app-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
+      <nav aria-label="Project sections" className="app-scrollbar -mx-1 flex w-full min-w-0 max-w-full gap-1 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
         {navigation.map(({ id, label, icon: Icon }) => {
           const selected = activeSection === id;
           return (
@@ -73,6 +76,8 @@ export function Sidebar({ activeSection, onSectionChange, counts }: SidebarProps
           );
         })}
       </nav>
+
+      <ScramblerProgressLogo resolved={resolvedCount} total={totalCount} />
 
       <div className="mt-5 hidden rounded-xl border border-line bg-page p-3 lg:mt-auto lg:block">
         <span className="mb-2 inline-flex size-8 items-center justify-center rounded-lg bg-surface text-accent-indigo shadow-sm">

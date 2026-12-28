@@ -1,5 +1,7 @@
-import { Check, Clock3, History } from "lucide-react";
+import { ArrowRight, Check, Clock3, History, Undo2, X } from "lucide-react";
 import type { DecisionEvent } from "../types";
+import { EmptyState } from "./EmptyState";
+import { StatusPill } from "./StatusPill";
 
 interface DecisionHistoryPanelProps {
   events: DecisionEvent[];
@@ -25,19 +27,23 @@ export function DecisionHistoryPanel({ events }: DecisionHistoryPanelProps) {
         </div>
 
         {events.length === 0 ? (
-          <div className="grid min-h-48 place-items-center rounded-lg border border-dashed border-line bg-page/60 p-6 text-center">
-            <div>
-              <History size={22} className="mx-auto mb-2 text-ink-secondary" aria-hidden="true" />
-              <p className="text-sm font-semibold">No decisions in this preview</p>
-              <p className="mt-1 text-xs text-ink-secondary">Review an item and record an explicit action to add an entry.</p>
-            </div>
-          </div>
+          <EmptyState
+            icon={History}
+            title="No decisions in this preview"
+            description="Review an item and record an explicit action to add an entry."
+          />
         ) : (
           <ol className="space-y-3">
             {events.map((event, index) => (
               <li key={event.id} className="relative flex gap-3 rounded-lg border border-line bg-surface p-3">
-                <span className="relative mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-status-confirmed-tint text-status-confirmed">
-                  <Check size={15} aria-hidden="true" />
+                <span className={`relative mt-0.5 grid size-8 shrink-0 place-items-center rounded-full ${event.action.toLowerCase().includes("reject") ? "bg-status-conflicting-tint text-status-conflicting" : "bg-status-confirmed-tint text-status-confirmed"}`}>
+                  {event.action.toLowerCase().includes("reject") ? (
+                    <X size={15} aria-hidden="true" />
+                  ) : event.action.toLowerCase().includes("undo") ? (
+                    <Undo2 size={15} aria-hidden="true" />
+                  ) : (
+                    <Check size={15} aria-hidden="true" />
+                  )}
                   {index < events.length - 1 && <span className="absolute left-1/2 top-8 h-4 w-px bg-line" aria-hidden="true" />}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -46,6 +52,13 @@ export function DecisionHistoryPanel({ events }: DecisionHistoryPanelProps) {
                     {event.sample && <span className="rounded-full bg-page px-2 py-0.5 text-[9px] font-semibold text-ink-secondary">DEMO</span>}
                   </div>
                   <p className="mt-1 text-xs text-ink-secondary">{event.requirementTitle}</p>
+                  {event.oldValue && event.newValue && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label={`Status changed from ${event.oldValue} to ${event.newValue}`}>
+                      <StatusPill status={event.oldValue} />
+                      <ArrowRight size={13} className="text-ink-secondary" aria-hidden="true" />
+                      <StatusPill status={event.newValue} />
+                    </div>
+                  )}
                   <p className="mt-2 text-[11px] leading-relaxed text-ink-secondary">{event.detail}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-ink-secondary">
                     <span className="inline-flex items-center gap-1"><Clock3 size={11} aria-hidden="true" />{event.when}</span>

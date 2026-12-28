@@ -1,19 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none">
-  <title>Scrambler 2 by 2 cube</title>
-  <g stroke="#FFFFFF" stroke-width="1.7" stroke-linejoin="round">
-    <path fill="#A78BFA" d="M40 6 55 14 40 22 25 14Z" />
-    <path fill="#A78BFA" d="M55 14 70 22 55 30 40 22Z" />
-    <path fill="#A78BFA" d="M25 14 40 22 25 30 10 22Z" />
-    <path fill="#A78BFA" d="M40 22 55 30 40 38 25 30Z" />
-
-    <path fill="#7C3AED" d="M10 22 25 30 25 46 10 38Z" />
-    <path fill="#7C3AED" d="M25 30 40 38 40 54 25 46Z" />
-    <path fill="#7C3AED" d="M10 38 25 46 25 62 10 54Z" />
-    <path fill="#7C3AED" d="M25 46 40 54 40 70 25 62Z" />
-
-    <path fill="#4338CA" d="M40 38 55 30 55 46 40 54Z" />
-    <path fill="#4338CA" d="M55 30 70 22 70 38 55 46Z" />
-    <path fill="#4338CA" d="M40 54 55 46 55 62 40 70Z" />
-    <path fill="#4338CA" d="M55 46 70 38 70 54 55 62Z" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none" role="img" aria-labelledby="scramblerIconTitle">
+  <title id="scramblerIconTitle">Scrambler 3 by 3 cube</title>
+  <g stroke="#131A3A" stroke-width="1.2" stroke-linejoin="round">
+    <path fill="#A78BFA" d="M40 5 50 10.7 40 16.3 30 10.7Z M30 10.7 40 16.3 30 22 20 16.3Z M20 16.3 30 22 20 27.7 10 22Z M50 10.7 60 16.3 50 22 40 16.3Z M40 16.3 50 22 40 27.7 30 22Z M30 22 40 27.7 30 33.3 20 27.7Z M60 16.3 70 22 60 27.7 50 22Z M50 22 60 27.7 50 33.3 40 27.7Z M40 27.7 50 33.3 40 39 30 33.3Z" />
+    <path fill="#7C3AED" d="M10 22 20 27.7 20 37 10 31.3Z M20 27.7 30 33.3 30 42.7 20 37Z M30 33.3 40 39 40 48.3 30 42.7Z M10 31.3 20 37 20 46.3 10 40.7Z M20 37 30 42.7 30 52 20 46.3Z M30 42.7 40 48.3 40 57.7 30 52Z M10 40.7 20 46.3 20 55.7 10 50Z M20 46.3 30 52 30 61.3 20 55.7Z M30 52 40 57.7 40 67 30 61.3Z" />
+    <path fill="#4338CA" d="M40 39 50 33.3 50 42.7 40 48.3Z M50 33.3 60 27.7 60 37 50 42.7Z M60 27.7 70 22 70 31.3 60 37Z M40 48.3 50 42.7 50 52 40 57.7Z M50 42.7 60 37 60 46.3 50 52Z M60 37 70 31.3 70 40.7 60 46.3Z M40 57.7 50 52 50 61.3 40 67Z M50 52 60 46.3 60 55.7 50 61.3Z M60 46.3 70 40.7 70 50 60 55.7Z" />
   </g>
 </svg>

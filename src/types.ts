@@ -10,6 +10,9 @@ export type RequirementStatus =
 
 export type SectionId = "requirements" | "questions" | "conflicts" | "history";
 
+export type RequirementStatusFilter = "All" | RequirementStatus;
+export type RequirementAction = "approve" | "reject" | "propose" | "question" | "source";
+
 export interface SourceSentence {
   id: string;
   text: string;
@@ -31,5 +34,15 @@ export interface DecisionEvent {
   detail: string;
   actor: string;
   when: string;
+  oldValue?: RequirementStatus;
+  newValue?: RequirementStatus;
   sample?: boolean;
+}
+
+export interface WorkspaceSnapshot {
+  name: string;
+  request: SourceSentence[];
+  requirements: Requirement[];
+  history: DecisionEvent[];
+  isPlaceholder: boolean;
 }
