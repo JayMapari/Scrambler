@@ -18,3 +18,7 @@ Use Node.js 24 and npm. From the project directory run `npm ci`, then `npm run d
 - React, TypeScript, Tailwind CSS and Vite. No external service, API key, sign-in, or cloud deployment is needed. Local rules split sentences, recognize some phrases and English dates, and propose starter criteria. They can misclassify statements and miss dependencies. Check every item and refine criteria before approval.
 - Local storage is tied to one browser origin. Use sample content. Anyone using that browser profile can inspect or change saved data. Clearing site data deletes it. The name supplied at intake labels decisions for the entire project and is not authenticated. Snapshots are for demonstration and are limited by browser storage.
 - Production work includes FastAPI, Pydantic validation, OpenRouter, PostgreSQL, identity and authorization, durable audit and file storage, and deployment. The open decisions in section 12.3 still apply.
+ 
+## Original GitHub description 
+# Scrambler
+This the ai agent that works on the client requirements and categories the requirements and creates the questions for the clients. When clients answers it, It updates the requriement
