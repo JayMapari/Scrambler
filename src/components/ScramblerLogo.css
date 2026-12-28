@@ -1,0 +1,47 @@
+.scrambler-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--scrambler-logo-size) * 0.16);
+  color: var(--theme-main-text);
+  font-family: "Space Grotesk", sans-serif;
+}
+
+.scrambler-logo__mark {
+  position: relative;
+  display: block;
+  width: var(--scrambler-logo-size);
+  height: var(--scrambler-logo-size);
+  flex: none;
+}
+
+.scrambler-logo__static,
+.scrambler-logo__scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.scrambler-logo__static {
+  display: block;
+  object-fit: contain;
+}
+
+.scrambler-logo__scene {
+  display: block;
+  overflow: visible;
+}
+
+.scrambler-logo__scene canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.scrambler-logo__wordmark {
+  color: var(--theme-main-text);
+  font-size: calc(var(--scrambler-logo-size) * 0.48);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}

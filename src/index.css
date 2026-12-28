@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  --theme-page-background: #f3f4f7;
+  --theme-panel: #ffffff;
+  --theme-border: #d3d4df;
+  --theme-main-text: #131a3a;
+  --theme-secondary-text: #4b4963;
+  --theme-accent-violet: #7c3aed;
+  --theme-accent-indigo: #4f46e5;
+  --theme-highlight: #ede4ff;
+  --theme-button-start: #8b2fe0;
+  --theme-logo-lavender: #a78bfa;
+  --theme-logo-violet: #7c3aed;
+  --theme-logo-indigo: #4338ca;
+
+  --theme-status-confirmed: #0f6b43;
+  --theme-status-confirmed-tint: #e8f5ed;
+  --theme-status-assumed: #8a5300;
+  --theme-status-assumed-tint: #fff3dc;
+  --theme-status-proposed: #175cd3;
+  --theme-status-proposed-tint: #edf4ff;
+  --theme-status-missing: #b54708;
+  --theme-status-missing-tint: #fff1e8;
+  --theme-status-ambiguous: #86198f;
+  --theme-status-ambiguous-tint: #f8eafb;
+  --theme-status-conflicting: #b42318;
+  --theme-status-conflicting-tint: #fdeceb;
+  --theme-status-excluded: #475467;
+  --theme-status-excluded-tint: #f0f2f5;
+  --theme-status-unmentioned: #475467;
+  --theme-status-unmentioned-tint: #f0f2f5;
+
+  color: var(--theme-main-text);
+  background: var(--theme-page-background);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@theme inline {
+  --color-page: var(--theme-page-background);
+  --color-surface: var(--theme-panel);
+  --color-line: var(--theme-border);
+  --color-ink-primary: var(--theme-main-text);
+  --color-ink-secondary: var(--theme-secondary-text);
+  --color-accent-violet: var(--theme-accent-violet);
+  --color-accent-indigo: var(--theme-accent-indigo);
+  --color-highlight: var(--theme-highlight);
+  --color-button-start: var(--theme-button-start);
+
+  --color-status-confirmed: var(--theme-status-confirmed);
+  --color-status-confirmed-tint: var(--theme-status-confirmed-tint);
+  --color-status-assumed: var(--theme-status-assumed);
+  --color-status-assumed-tint: var(--theme-status-assumed-tint);
+  --color-status-proposed: var(--theme-status-proposed);
+  --color-status-proposed-tint: var(--theme-status-proposed-tint);
+  --color-status-missing: var(--theme-status-missing);
+  --color-status-missing-tint: var(--theme-status-missing-tint);
+  --color-status-ambiguous: var(--theme-status-ambiguous);
+  --color-status-ambiguous-tint: var(--theme-status-ambiguous-tint);
+  --color-status-conflicting: var(--theme-status-conflicting);
+  --color-status-conflicting-tint: var(--theme-status-conflicting-tint);
+  --color-status-excluded: var(--theme-status-excluded);
+  --color-status-excluded-tint: var(--theme-status-excluded-tint);
+  --color-status-unmentioned: var(--theme-status-unmentioned);
+  --color-status-unmentioned-tint: var(--theme-status-unmentioned-tint);
+
+  --font-interface: "Space Grotesk", sans-serif;
+  --font-client: "Source Serif 4", Georgia, serif;
+  --shadow-soft: 0 8px 24px rgb(26 30 56 / 6%);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    background: var(--theme-page-background);
+    font-family: "Space Grotesk", sans-serif;
+  }
+
+  button {
+    font: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 3px solid var(--theme-accent-violet);
+    outline-offset: 3px;
+  }
+}
+
+.client-sentence {
+  font-family: "Source Serif 4", Georgia, serif;
+}
+
+.app-scrollbar {
+  scrollbar-color: var(--theme-border) transparent;
+  scrollbar-width: thin;
+}
