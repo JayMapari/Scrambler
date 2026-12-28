@@ -18,8 +18,7 @@ interface StatusPillProps {
 export function StatusPill({ status }: StatusPillProps) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none ${statusClasses[status]}`}
-      aria-label={`Status: ${status}`}
+      className={`inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-full border border-current/15 px-2.5 py-1 text-[10px] font-semibold leading-none ${statusClasses[status]}`}
     >
       <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
       {status}

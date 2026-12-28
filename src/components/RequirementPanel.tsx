@@ -34,14 +34,14 @@ const sectionCopy: Record<SectionId, { title: string; description: string }> = {
 };
 
 const borderClasses: Record<RequirementStatus, string> = {
-  Confirmed: "border-status-confirmed border-solid",
-  Assumed: "border-status-assumed border-dashed",
-  Proposed: "border-status-proposed border-dashed",
-  Missing: "border-status-missing border-dotted",
-  Ambiguous: "border-status-ambiguous border-dotted",
-  Conflicting: "border-status-conflicting border-solid",
-  Excluded: "border-status-excluded border-solid",
-  Unmentioned: "border-status-unmentioned border-dotted",
+  Confirmed: "border-status-confirmed/35 border-solid",
+  Assumed: "border-status-assumed/40 border-dashed",
+  Proposed: "border-status-proposed/40 border-dashed",
+  Missing: "border-status-missing/40 border-dotted",
+  Ambiguous: "border-status-ambiguous/40 border-dotted",
+  Conflicting: "border-status-conflicting/35 border-solid",
+  Excluded: "border-status-excluded/35 border-solid",
+  Unmentioned: "border-status-unmentioned/35 border-dotted",
 };
 
 function actionFor(status: RequirementStatus): { label: string; action: ActionKind; icon: "check" | "question" | "sparkles" } {
@@ -99,22 +99,22 @@ export function RequirementPanel({
             return (
               <article
                 key={requirement.id}
-                className={`overflow-hidden rounded-lg border bg-surface transition-shadow ${borderClasses[status]} ${active ? "shadow-sm ring-1 ring-accent-violet/15" : ""}`}
+                className={`overflow-hidden rounded-lg border bg-surface transition-colors duration-150 ${borderClasses[status]} ${active ? "shadow-sm ring-1 ring-accent-violet/15" : ""}`}
               >
                 <button
                   type="button"
                   aria-expanded={expanded}
                   aria-controls={`requirement-details-${requirement.id}`}
                   onClick={() => onToggle(requirement)}
-                  className="flex min-h-11 w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-page/60 sm:px-3.5"
+                  className="flex min-h-11 w-full items-center gap-2.5 px-2.5 py-2 text-left hover:bg-page/60 sm:px-3"
                 >
-                  <span className="grid size-6 shrink-0 place-items-center rounded-md bg-page text-[10px] font-semibold text-ink-secondary" aria-hidden="true">
+                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-page text-[9px] font-semibold text-ink-secondary" aria-hidden="true">
                     {String(index + 1).padStart(2, "0")}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold leading-snug text-ink-primary">{requirement.title}</span>
-                    <span className="mt-1 flex items-center gap-1 text-[10px] text-ink-secondary">
-                      <Link2 size={11} aria-hidden="true" />
+                    <span className="block truncate text-xs font-semibold leading-4 text-ink-primary">{requirement.title}</span>
+                    <span className="mt-0.5 flex items-center gap-1 text-[9px] leading-3 text-ink-secondary">
+                      <Link2 size={10} aria-hidden="true" />
                       {hasSource ? `${requirement.sourceIds.length} source ${requirement.sourceIds.length === 1 ? "sentence" : "sentences"}` : "No source in request"}
                     </span>
                   </span>
