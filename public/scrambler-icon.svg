@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none">
+  <title>Scrambler 2 by 2 cube</title>
+  <g stroke="#FFFFFF" stroke-width="1.7" stroke-linejoin="round">
+    <path fill="#A78BFA" d="M40 6 55 14 40 22 25 14Z" />
+    <path fill="#A78BFA" d="M55 14 70 22 55 30 40 22Z" />
+    <path fill="#A78BFA" d="M25 14 40 22 25 30 10 22Z" />
+    <path fill="#A78BFA" d="M40 22 55 30 40 38 25 30Z" />
+
+    <path fill="#7C3AED" d="M10 22 25 30 25 46 10 38Z" />
+    <path fill="#7C3AED" d="M25 30 40 38 40 54 25 46Z" />
+    <path fill="#7C3AED" d="M10 38 25 46 25 62 10 54Z" />
+    <path fill="#7C3AED" d="M25 46 40 54 40 70 25 62Z" />
+
+    <path fill="#4338CA" d="M40 38 55 30 55 46 40 54Z" />
+    <path fill="#4338CA" d="M55 30 70 22 70 38 55 46Z" />
+    <path fill="#4338CA" d="M40 54 55 46 55 62 40 70Z" />
+    <path fill="#4338CA" d="M55 46 70 38 70 54 55 62Z" />
+  </g>
+</svg>

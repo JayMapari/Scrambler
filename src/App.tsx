@@ -3,6 +3,7 @@ import { ArrowRight, CheckCheck, CircleAlert, ListFilter } from "lucide-react";
 import { DecisionHistoryPanel } from "./components/DecisionHistoryPanel";
 import { RequirementPanel } from "./components/RequirementPanel";
 import { RequestPanel } from "./components/RequestPanel";
+import { WelcomeScreen } from "./components/WelcomeScreen";
 import { Sidebar } from "./components/Sidebar";
 import { sampleDecisionHistory, sampleRequest, sampleRequirements } from "./data/sample";
 import type { DecisionEvent, Requirement, RequirementStatus, SectionId } from "./types";
@@ -33,6 +34,7 @@ function isOpenQuestion(status: RequirementStatus) {
 }
 
 function App() {
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [section, setSection] = useState<SectionId>("requirements");
   const [activeRequirementId, setActiveRequirementId] = useState("launch-timing");
   const [expandedRequirementId, setExpandedRequirementId] = useState<string | null>("launch-timing");
@@ -65,6 +67,10 @@ function App() {
     conflicts: conflictCount,
     history: allEvents.length,
   };
+
+  if (!workspaceOpen) {
+    return <WelcomeScreen onOpenWorkspace={() => setWorkspaceOpen(true)} />;
+  }
 
   function handleRequirementToggle(requirement: Requirement) {
     setActiveRequirementId(requirement.id);

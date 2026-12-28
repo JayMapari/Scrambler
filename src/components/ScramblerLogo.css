@@ -1,0 +1,191 @@
+.scrambler-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--scrambler-logo-size) * 0.16);
+  color: var(--theme-main-text);
+  font-family: "Space Grotesk", sans-serif;
+}
+
+.scrambler-logo__mark {
+  position: relative;
+  display: block;
+  width: var(--scrambler-logo-size);
+  height: var(--scrambler-logo-size);
+  flex: none;
+}
+
+.scrambler-logo__static,
+.scrambler-logo__scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.scrambler-logo__static {
+  display: block;
+}
+
+.scrambler-logo__scene {
+  display: none;
+  place-items: center;
+  perspective: calc(var(--scrambler-logo-size) * 4);
+}
+
+.scrambler-logo--animated .scrambler-logo__static {
+  display: none;
+}
+
+.scrambler-logo--animated .scrambler-logo__scene {
+  display: grid;
+}
+
+.scrambler-logo__tilt {
+  position: relative;
+  width: 74%;
+  height: 74%;
+  transform: rotateX(-23deg) rotateY(-30deg);
+  transform-style: preserve-3d;
+}
+
+.scrambler-logo__rotor {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: scrambler-cube-spin 8s linear infinite;
+}
+
+.scrambler-cube__layer {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 50%;
+  transform-style: preserve-3d;
+}
+
+.scrambler-cube__layer--top {
+  top: 0;
+  transform-origin: center center;
+  animation: scrambler-top-turn 8s linear infinite;
+}
+
+.scrambler-cube__layer--bottom {
+  bottom: 0;
+}
+
+.scrambler-cube__face {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  gap: calc(var(--scrambler-logo-size) * 0.018);
+  padding: calc(var(--scrambler-logo-size) * 0.018);
+  box-sizing: border-box;
+  transform-style: preserve-3d;
+}
+
+.scrambler-cube__face--lavender .scrambler-cube__tile {
+  background: var(--theme-logo-lavender);
+}
+
+.scrambler-cube__face--violet .scrambler-cube__tile {
+  background: var(--theme-logo-violet);
+}
+
+.scrambler-cube__face--indigo .scrambler-cube__tile {
+  background: var(--theme-logo-indigo);
+}
+
+.scrambler-cube__face--top,
+.scrambler-cube__face--bottom {
+  width: 100%;
+  height: calc(var(--scrambler-logo-size) * 0.74);
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+}
+
+.scrambler-cube__face--top {
+  transform: translate(-50%, -50%) rotateX(90deg) translateZ(calc(var(--scrambler-logo-size) * 0.185));
+}
+
+.scrambler-cube__face--bottom {
+  transform: translate(-50%, -50%) rotateX(-90deg) translateZ(calc(var(--scrambler-logo-size) * 0.185));
+}
+
+.scrambler-cube__face--front,
+.scrambler-cube__face--back,
+.scrambler-cube__face--left,
+.scrambler-cube__face--right {
+  width: 100%;
+  height: 100%;
+  grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+}
+
+.scrambler-cube__face--front {
+  transform: translate(-50%, -50%) translateZ(calc(var(--scrambler-logo-size) * 0.37));
+}
+
+.scrambler-cube__face--back {
+  transform: translate(-50%, -50%) rotateY(180deg) translateZ(calc(var(--scrambler-logo-size) * 0.37));
+}
+
+.scrambler-cube__face--right {
+  transform: translate(-50%, -50%) rotateY(90deg) translateZ(calc(var(--scrambler-logo-size) * 0.37));
+}
+
+.scrambler-cube__face--left {
+  transform: translate(-50%, -50%) rotateY(-90deg) translateZ(calc(var(--scrambler-logo-size) * 0.37));
+}
+
+.scrambler-cube__tile {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  border-radius: calc(var(--scrambler-logo-size) * 0.035);
+  backface-visibility: hidden;
+}
+
+.scrambler-logo__wordmark {
+  color: var(--theme-main-text);
+  font-size: calc(var(--scrambler-logo-size) * 0.48);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+@keyframes scrambler-cube-spin {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+@keyframes scrambler-top-turn {
+  0%, 6.25% {
+    transform: rotateY(0deg);
+  }
+  12.5%, 25% {
+    transform: rotateY(90deg);
+  }
+  31.25%, 43.75% {
+    transform: rotateY(180deg);
+  }
+  50%, 62.5% {
+    transform: rotateY(270deg);
+  }
+  68.75%, 100% {
+    transform: rotateY(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrambler-logo--animated .scrambler-logo__static {
+    display: block;
+  }
+
+  .scrambler-logo--animated .scrambler-logo__scene {
+    display: none;
+  }
+}

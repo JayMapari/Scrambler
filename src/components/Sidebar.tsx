@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
+import { ScramblerLogo } from "./ScramblerLogo";
 import type { SectionId } from "../types";
 
 interface SidebarProps {
@@ -28,9 +29,7 @@ export function Sidebar({ activeSection, onSectionChange, counts }: SidebarProps
         href="#main-content"
         className="mb-5 flex w-fit items-center gap-3 rounded-lg text-ink-primary no-underline lg:mb-8"
       >
-        <span className="grid size-9 place-items-center rounded-xl bg-highlight text-accent-violet">
-          <ListChecks size={19} strokeWidth={2.4} aria-hidden="true" />
-        </span>
+        <ScramblerLogo size={36} animated={false} showWordmark={false} />
         <span>
           <span className="block text-lg font-bold leading-tight tracking-[-0.04em]">Scrambler</span>
           <span className="block text-[11px] font-medium text-ink-secondary">Requirement workspace</span>
