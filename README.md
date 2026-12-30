@@ -1,4 +1,4 @@
-# Scrambler
+# Scrambler ✨
 
 Scrambler asks for a project name, your name and your requirements in a short chat. It turns your description into source-linked requirements, clarification questions, decisions and versioned briefs. See the [specification](docs/Scrambler_Requirements_Specification.pdf), [implementation status](docs/worker-plan.md) and [acceptance checks](docs/acceptance.md).
 
