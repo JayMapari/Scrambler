@@ -1,0 +1,19 @@
+name: Deploy to EC2
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        env:
+          KEY: ${{ secrets.EC2_KEY }}
+          HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          echo "$KEY" > key.pem
+          chmod 600 key.pem
+          ssh -i key.pem -o StrictHostKeyChecking=accept-new ubuntu@$HOST \
+            "cd ~/app && git pull --ff-only && docker compose up -d --build"
