@@ -1,4 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-<defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff26f4"/><stop offset=".48" stop-color="#9574ff"/><stop offset="1" stop-color="#00ebff"/></linearGradient></defs>
-<path fill="url(#r)" d="M2 14 12 4q2-2 5-2h22L29 12q-2 2-5 2zm0 12L12 16h26L28 26zM1 38l10-10h27L28 38Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
+  <defs>
+    <rect id="tile" x="1" y="1" width="8" height="8" rx="1.35" fill="#04030b"/>
+    <g id="row">
+      <use href="#tile"/><use href="#tile" x="10"/><use href="#tile" x="20"/><use href="#tile" x="30"/>
+    </g>
+    <g id="face" stroke-width="1.85">
+      <rect width="40" height="40" fill="#04030b" stroke="none"/>
+      <use href="#row"/><use href="#row" y="10"/><use href="#row" y="20"/><use href="#row" y="30"/>
+    </g>
+  </defs>
+  <use href="#face" stroke="#b087ff" transform="matrix(.9 .5 -.9 .5 40 2)"/>
+  <use href="#face" stroke="#38eaff" transform="matrix(.9 .5 0 1.08 4 22)"/>
+  <use href="#face" stroke="#ff54dc" transform="matrix(.9 -.5 0 1.08 40 42)"/>
 </svg>

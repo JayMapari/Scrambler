@@ -3,7 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#090910" />
+    <script>
+      try {
+        if (localStorage.getItem('scrambler.theme') === 'light') {
+          document.documentElement.dataset.theme = 'light'
+          document.querySelector('meta[name="theme-color"]').content = '#f8f8fc'
+        }
+      } catch {}
+    </script>
     <meta
       name="description"
       content="Turn a rough project description into clear requirements. Resolve gaps, review scope, and share a structured project brief with Scrambler."

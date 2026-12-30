@@ -5,7 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:projects": "vite --mode projects",
+    "dev:analysis": "vite --mode analysis",
     "build": "tsc --noEmit && vite build",
+    "build:projects": "tsc --noEmit && vite build --mode projects",
+    "test:ui": "node tests/run-ui.mjs",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },

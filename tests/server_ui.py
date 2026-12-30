@@ -1,0 +1,312 @@
+"""Browser integration against FastAPI and SQLite, with no external network access."""
+import base64
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+import unittest
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+import jwt
+from docx import Document
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+from app.database import get_engine, metadata
+from app.main import app
+from app.gemini import get_provider
+from tests.jwks import local_pool
+
+ORIGIN = "http://127.0.0.1:5186"
+AUTH = "https://identity.invalid"
+SOURCE = "Users can view the catalog."
+SCREENSHOT = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+
+
+class Provider:
+    async def extract(self, content, mime_type):
+        assert content == SCREENSHOT and mime_type == "image/png"
+        return json.dumps({"text": SOURCE})
+
+    async def criterion(self, requirement):
+        assert requirement == SOURCE + "\nFixed deadline?\nYes\nWhen?\nMay 1"
+        return json.dumps({"text": "A user can open the catalog by May 1."})
+
+    async def generate(self, source):
+        assert source == SOURCE
+        return json.dumps({
+            "items": [
+                dict(text=source, source=source, status="Needs review", category="Functional"),
+                dict(text="Public catalog", source="", status="Assumed", category="Functional"),
+            ],
+            "questions": [dict(item=0, type="Missing", prompt="Fixed deadline?", followUp="When?")],
+        })
+
+
+class ServerUI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        driver = cls.enterClassContext(sync_playwright())
+        cls.browser = driver.chromium.launch(chromium_sandbox=True)
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        engine = create_engine("sqlite://", poolclass=StaticPool,
+                               connect_args={"check_same_thread": False})
+        self.addCleanup(engine.dispose)
+        metadata.create_all(engine)
+        self.enterContext(patch.dict(app.dependency_overrides, {
+            get_engine: lambda: engine, get_provider: Provider,
+        }))
+        self.enterContext(patch.dict(os.environ, SCRAMBLER_BUCKET="test-bucket"))
+        self.storage = self.enterContext(patch("app.documents.s3")).return_value
+        self.storage.get_object.side_effect = lambda **kw: {
+            "Body": BytesIO(self.storage.put_object.call_args.kwargs["Body"])
+        }
+        self.pool = self.enterContext(local_pool(self.key))
+        self.client = self.enterContext(TestClient(app))
+        self.subject = "owner"
+        self.callback_mode = "success"
+        self.exchanges = 0
+        self.api_requests = []
+        self.page = page = self.browser.new_page(service_workers="block")
+        self.addCleanup(page.context.close)
+        page.set_default_timeout(8000)
+        self.errors = []
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+
+        def offline(route):
+            req = route.request
+            url = urlsplit(req.url)
+            if req.url.startswith(AUTH + "/oauth2/authorize?"):
+                query = parse_qs(url.query)
+                self.assertEqual(query["code_challenge_method"], ["S256"])
+                self.assertEqual(query["redirect_uri"], [ORIGIN + "/"])
+                self.assertEqual(query["client_id"], ["fixture"])
+                self.challenge = query["code_challenge"][0]
+                callback = ORIGIN + "/?code=fixture&state=" + query["state"][0]
+                if self.callback_mode == "wrong-state":
+                    callback += "mismatch"
+                if self.callback_mode == "duplicate-state":
+                    callback += "&state=second"
+                if self.callback_mode == "duplicate-code":
+                    callback += "&code=second"
+                if self.callback_mode == "denied":
+                    callback = ORIGIN + "/?error=access_denied&state=" + query["state"][0]
+                return route.fulfill(status=302, headers={"Location": callback})
+            if req.url == AUTH + "/oauth2/token":
+                self.exchanges += 1
+                form = parse_qs(req.post_data)
+                self.assertEqual(form["redirect_uri"], [ORIGIN + "/"])
+                self.assertEqual(form["grant_type"], ["authorization_code"])
+                digest = hashlib.sha256(form["code_verifier"][0].encode()).digest()
+                self.assertEqual(base64.urlsafe_b64encode(digest).decode().rstrip("="), self.challenge)
+                return route.fulfill(json={"access_token": self.token(self.subject), "expires_in": 600},
+                                     headers={"Access-Control-Allow-Origin": ORIGIN})
+            if req.url.startswith(AUTH + "/logout?"):
+                self.assertEqual(parse_qs(url.query), {"client_id": ["fixture"], "logout_uri": [ORIGIN + "/"]})
+                return route.fulfill(status=302, headers={"Location": ORIGIN + "/"})
+            if not req.url.startswith(ORIGIN + "/"):
+                return route.abort()
+            if url.path.startswith("/api/"):
+                self.api_requests.append(url.path)
+                if url.path == "/api/v1/projects" and req.method == "POST":
+                    self.assertEqual(req.post_data_json, {"name": "Demo", "source": SOURCE})
+                response = self.client.request(req.method, url.path, content=req.post_data_buffer,
+                                               headers={"Authorization": req.headers["authorization"],
+                                                        "Content-Type": req.headers.get("content-type", "application/json")})
+                self.assertEqual(response.headers.get("x-content-type-options"), "nosniff")
+                return route.fulfill(status=response.status_code, body=response.content,
+                                     headers={"Content-Type": response.headers["content-type"],
+                                              "X-Content-Type-Options": response.headers["x-content-type-options"]})
+            return route.continue_()
+
+        page.route("**/*", offline)
+        page.goto(ORIGIN + "/#account")
+
+    def token(self, subject):
+        now = int(time.time())
+        return jwt.encode(dict(iss=self.pool.issuer, sub=subject, client_id="fixture",
+                               token_use="access", iat=now, exp=now + 600),
+                          self.key, algorithm="RS256", headers={"kid": "fixture"})
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    def test_account_lifecycle(self):
+        page = self.page
+
+        def click(name):
+            page.get_by_role("button", name=name, exact=True).click()
+
+        click("Sign in with Cognito")
+        page.get_by_role("link", name="New server project").click()
+        page.get_by_label("Project name", exact=True).fill("Demo")
+        click("Send project name")
+        page.get_by_label("Your name", exact=True).fill("Sample reviewer")
+        click("Send your name")
+        page.get_by_label("Attach images or PDFs").set_input_files(
+            {"name": "catalog.png", "mimeType": "image/png", "buffer": SCREENSHOT})
+        click("Analyze and save")
+        expect(page.get_by_text("AI inference", exact=False)).to_be_visible()
+        self.assertEqual(self.api_requests.count("/api/v1/analysis/extract"), 1)
+        page.get_by_text("Project access · owner").click()
+        page.get_by_label("Member account ID").fill("sample-member")
+        click("Save access")
+        expect(page.get_by_text("sample-member · viewer")).to_be_visible()
+        remove_member = page.get_by_role("button", name=re.compile("Remove.*sample-member", re.I))
+        expect(remove_member).to_have_count(1)
+        self.assertTrue(remove_member.get_attribute("aria-label"))
+        remove_member.click()
+        expect(page.get_by_text("Access removed.")).to_be_visible()
+        page.get_by_text("Project access · owner").click()
+        click("Questions")
+        click("Yes")
+        page.get_by_role("textbox", name="When?", exact=True).fill("May 1")
+        click("Save answer")
+        expect(page.get_by_text("No open questions.", exact=False)).to_be_visible()
+        click("Scope")
+        click("Confirm")
+        click("Acceptance")
+        expect(page.get_by_role("textbox")).to_have_value("A user can open the catalog by May 1.")
+        click("Approve")
+        expect(page.get_by_text("Approved", exact=True)).to_be_visible()
+        page.get_by_role("link", name="Server projects", exact=True).first.click()
+        page.get_by_role("link", name="Demo Version 5").click()
+        click("Brief")
+        expect(page.get_by_text("Approved acceptance criteria", exact=True)).to_be_visible()
+        expect(page.get_by_text("Unconfirmed assumptions", exact=True)).to_be_visible()
+        page.get_by_label("Brief version").select_option("0")
+        expect(page.get_by_text("Approved acceptance criteria", exact=True)).to_have_count(0)
+        with page.expect_download() as download:
+            click("Archive and download DOCX")
+        paragraphs = [p.text for p in Document(download.value.path()).paragraphs]
+        self.assertIn("Demo — Project brief v1", paragraphs)
+        self.assertNotIn("Approved acceptance criteria", paragraphs)
+        self.storage.put_object.assert_called_once()
+        self.assertEqual(self.pool.paths, ["/pool/.well-known/jwks.json"])
+        self.assertIsNone(page.evaluate("localStorage.getItem('scrambler.projects.v1')"))
+
+    def test_owner_undo_survives_reopening_and_preserves_prior_brief(self):
+        page = self.page
+        owner = {"Authorization": "Bearer " + self.token("owner")}
+        project = self.client.post("/api/v1/projects", headers=owner, json={"name": "Demo", "source": SOURCE})
+        path = "/api/v1/projects/" + project.json()["id"]
+        page.get_by_role("button", name="Sign in with Cognito").click()
+        page.get_by_role("link", name="Demo Version 1").click()
+        undo = page.get_by_role("button", name="Undo last change")
+        expect(undo).to_be_disabled()
+        page.get_by_role("button", name="Questions", exact=True).click()
+        page.get_by_role("button", name="Yes", exact=True).click()
+        expect(page.get_by_role("textbox", name="When?")).to_be_visible()
+        undo.click()
+        expect(page.get_by_text("Version 3", exact=False)).to_be_visible()
+        expect(undo).to_be_disabled()
+        expect(page.get_by_role("textbox", name="When?")).to_have_count(0)
+        page.get_by_role("link", name="Server projects", exact=True).first.click()
+        page.get_by_role("link", name="Demo Version 3").click()
+        expect(undo).to_be_disabled()
+        page.get_by_role("button", name="History", exact=True).click()
+        page.get_by_role("button", name="View brief v2").click()
+        expect(page.get_by_text("When?", exact=True)).to_be_visible()
+        history = self.client.get(path, headers=owner).json()["history"]
+        self.assertEqual(len(history), 3)
+        self.assertEqual(history[2]["questions"], history[0]["questions"])
+        self.assertEqual(history[2]["actor"], "owner")
+
+    def test_rejected_callback_clears_state_without_exchange(self):
+        page = self.page
+        for mode in ("wrong-state", "denied", "duplicate-state", "duplicate-code"):
+            with self.subTest(mode=mode):
+                self.callback_mode = mode
+                page.get_by_role("button", name="Sign in with Cognito").click()
+                expect(page.get_by_role("alert")).to_have_text("Could not complete sign-in. Please try again.")
+                self.assertEqual(page.url, ORIGIN + "/#account")
+                self.assertIsNone(page.evaluate("sessionStorage.getItem('scrambler.login')"))
+                self.assertEqual(self.exchanges, 0)
+                self.assertEqual(self.api_requests, [])
+
+        page.evaluate("""sessionStorage.setItem('scrambler.login', JSON.stringify({
+            state: 'old', verifier: 'expired', start: Date.now() - 610000
+        }))""")
+        page.goto(ORIGIN + "/?state=old&code=fixture")
+        expect(page.get_by_role("alert")).to_contain_text("Could not complete sign-in")
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('scrambler.login')"))
+        self.assertEqual(self.exchanges, 0)
+
+    def test_expiration_and_logout(self):
+        page = self.page
+        page.clock.install()
+        login = page.get_by_role("button", name="Sign in with Cognito")
+        login.click()
+        expect(page.get_by_text("Your account ID · owner")).to_be_visible()
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('scrambler.login')"))
+        page.clock.fast_forward(601_000)
+        expect(login).to_be_visible()
+        expect(page.get_by_text("Your account ID · owner")).to_have_count(0)
+        login.click()
+        page.get_by_role("button", name="Sign out").click()
+        expect(page).to_have_url(ORIGIN + "/")
+        page.goto(ORIGIN + "/#account")
+        expect(login).to_be_visible()
+
+    def test_shared_project_visibility_and_revocation(self):
+        page = self.page
+        owner = {"Authorization": "Bearer " + self.token("owner")}
+        project = self.client.post("/api/v1/projects", headers=owner, json={"name": "Demo", "source": SOURCE})
+        self.assertEqual(project.status_code, 200)
+        project_id = project.json()["id"]
+
+        def grant(role):
+            result = self.client.post(f"/api/v1/projects/{project_id}/access", headers=owner,
+                                      json={"subject": "member", "role": role})
+            self.assertEqual(result.status_code, 200)
+
+        self.subject = "member"
+        page.get_by_role("button", name="Sign in with Cognito").click()
+        expect(page.get_by_text("No server projects yet.")).to_be_visible()
+        page.goto(ORIGIN + "/#account/" + project_id)
+        expect(page.get_by_role("alert")).to_contain_text("unavailable to this account")
+        expect(page.get_by_text(SOURCE)).to_have_count(0)
+        grant("viewer")
+        page.get_by_role("link", name="Server projects", exact=True).click()
+        page.get_by_role("link", name="Demo Version 1").click()
+        page.get_by_text("Project access · viewer").click()
+        expect(page.get_by_role("button", name="Undo last change")).to_have_count(0)
+        expect(page.get_by_label("Member account ID")).to_have_count(0)
+        page.get_by_role("button", name="Brief", exact=True).click()
+        page.get_by_role("button", name="Download archived DOCX").click()
+        expect(page.get_by_role("alert")).to_contain_text("No archived brief")
+        expect(page.get_by_role("heading", name="Demo", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Questions", exact=True).click()
+        expect(page.get_by_text("Fixed deadline?", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Yes", exact=True)).to_have_count(0)
+        grant("client")
+        page.get_by_role("link", name="Server projects", exact=True).first.click()
+        page.get_by_role("link", name="Demo Version 1").click()
+        expect(page.get_by_text("Project access · client")).to_be_visible()
+        page.get_by_role("button", name="Questions", exact=True).click()
+        page.get_by_role("button", name="Yes", exact=True).click()
+        answer = page.get_by_role("textbox", name="When?", exact=True)
+        answer.fill("May 1")
+        grant(None)
+        page.get_by_role("button", name="Save answer").click()
+        expect(page.get_by_role("alert")).to_contain_text("unavailable to this account")
+        expect(page.get_by_role("heading", name="Demo", exact=True)).to_have_count(0)
+        saved = self.client.get("/api/v1/projects/" + project_id, headers=owner).json()
+        self.assertEqual(len(saved["history"]), 2)
+        self.assertEqual(saved["history"][-1]["actor"], "member")
+
+
+if __name__ == "__main__":
+    unittest.main()

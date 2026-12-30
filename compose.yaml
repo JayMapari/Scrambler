@@ -1,0 +1,30 @@
+services:
+  scrambler:
+    image: ${SCRAMBLER_IMAGE:-scrambler:local}
+    build:
+      context: .
+      args:
+        SCRAMBLER_MODE: ${SCRAMBLER_MODE:-production}
+        VITE_COGNITO_ORIGIN: ${VITE_COGNITO_ORIGIN:-}
+        VITE_COGNITO_CLIENT_ID: ${VITE_COGNITO_CLIENT_ID:-}
+    ports:
+      - "127.0.0.1:${SCRAMBLER_PORT:-8080}:8000"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      SCRAMBLER_PREVIEW: ${SCRAMBLER_PREVIEW:-0}
+    env_file:
+      - path: .env.docker
+        required: false
+    volumes:
+      - scrambler-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  scrambler-data:

@@ -1,4 +1,4 @@
-import { Document, HeadingLevel, Packer, Paragraph } from 'docx'
+import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx'
 import { brief, type Project } from './model'
 
 export async function download(p: Project, version: number) {
@@ -7,10 +7,15 @@ export async function download(p: Project, version: number) {
     sections: [
       {
         children: [
-          new Paragraph({ text: title, heading: HeadingLevel.TITLE }),
+          new Paragraph({ text: title, heading: HeadingLevel.TITLE, keepNext: true }),
           ...brief(p, version).flatMap(([heading, lines]) => [
-            new Paragraph({ text: heading, heading: HeadingLevel.HEADING_1 }),
-            ...lines.map((text) => new Paragraph({ text, spacing: { after: 160 } })),
+            new Paragraph({ text: heading, heading: HeadingLevel.HEADING_1, keepNext: true }),
+            ...lines.map((text) => new Paragraph({
+              children: text.split(/\r\n?|\n/).map((line, index) =>
+                new TextRun({ text: line, break: index ? 1 : 0 })),
+              spacing: { after: 160 },
+              widowControl: true,
+            })),
           ]),
         ],
       },

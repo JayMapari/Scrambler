@@ -1,0 +1,15 @@
+*
+!package.json
+!package-lock.json
+!index.html
+!tsconfig.json
+!vite.config.ts
+!src/
+!public/
+!backend/
+backend/*
+!backend/requirements.txt
+!backend/app/
+backend/app/*
+!backend/app/*.py
+**/.env*

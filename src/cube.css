@@ -1,0 +1,102 @@
+.constellation {
+  --edge: clamp(82px, 11.8svh, 116px);
+  height: calc(2.08 * var(--edge));
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  pointer-events: none;
+}
+.constellation::before, .constellation::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+}
+.constellation::before {
+  width: min(600px, 100%);
+  height: 160%;
+  background:
+    radial-gradient(ellipse 33% 52% at 42% 53%, #1c9cff30, transparent),
+    radial-gradient(ellipse 37% 56% at 58% 52%, #bd38ff29, transparent);
+}
+.constellation::after {
+  width: calc(var(--edge) * 1.44);
+  height: 8px;
+  bottom: 1%;
+  background: linear-gradient(90deg,#0cdeff,#8442ff,#ff44cf);
+  filter: blur(9px);
+  border-radius: 100%;
+  opacity: .48;
+}
+.orbit {
+  height: 114%;
+  width: 100%;
+  position: absolute;
+  overflow: visible;
+}
+.stardust { filter: drop-shadow(0 0 4px #a797ff); }
+.levitate {
+  width: var(--edge);
+  height: var(--edge);
+  animation: float-cube 5s ease-in-out infinite;
+}
+.puzzle, .slice {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+.puzzle {
+  transform: rotateX(-29deg) rotateY(-41deg);
+  animation: swivel 14s ease-in-out infinite;
+}
+.slice { height: 25%; }
+.slice:first-child { animation: twist 12s cubic-bezier(.6,0,.25,1) infinite; }
+.slice:nth-child(3) { animation: twist 12s 2.1s cubic-bezier(.6,0,.25,1) infinite reverse; }
+.strip, .lid, .base {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  background: #04040b;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  transform: rotateY(var(--angle)) translateZ(calc(var(--edge) / 2));
+}
+.strip:nth-child(1) { --angle: 0deg; color: #28e8ff; }
+.strip:nth-child(2) { --angle: 90deg; color: #ff42cf; }
+.strip:nth-child(3) { --angle: 180deg; color: #8b6dff; }
+.strip:nth-child(4) { --angle: 270deg; color: #5b93ff; }
+.lid, .base {
+  height: 400%;
+  top: -150%;
+  transform: rotateX(90deg) translateZ(calc(var(--edge) / 8));
+  color: #ac79ff;
+}
+.base { transform: rotateX(-90deg) translateZ(calc(var(--edge) / 8)); }
+.puzzle i {
+  background: #020207;
+  border: 1.85px solid currentColor;
+  border-radius: 17%;
+  margin: 1px;
+  box-shadow: 0 0 4px currentColor, inset 0 0 4px currentColor;
+}
+@keyframes float-cube {
+  0%,100% { transform: translateY(-4px); }
+  50% { transform: translateY(4px); }
+}
+@keyframes swivel {
+  0%,100% { transform: rotateX(-29deg) rotateY(-41deg); }
+  50% { transform: rotateX(-33deg) rotateY(-52deg); }
+}
+@keyframes twist {
+  0%, 20%, 78%, 100% { transform: rotateY(0deg); }
+  29%, 69% { transform: rotateY(90deg); }
+}
+@media (max-width: 540px) {
+  .constellation { --edge: 78px; }
+  .orbit { width: min(124%, 100vw); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .puzzle, .slice:first-child, .slice:nth-child(3), .levitate { animation: none; }
+}

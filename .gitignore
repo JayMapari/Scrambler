@@ -2,7 +2,12 @@ node_modules/
 dist/
 .tools/
 .env*
+!.env.example
 *.local
 *.tsbuildinfo
 
 .playwright-mcp/
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite*

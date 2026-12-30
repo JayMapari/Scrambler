@@ -4,5 +4,10 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: { watch: { ignored: ['**/.playwright-mcp/**', '**/.tools/**'] } },
+  server: {
+    watch: { ignored: ['**/.playwright-mcp/**', '**/.tools/**'] },
+    proxy: {
+      '^/api/v1/(analysis|criterion|projects|me)(/|$)': 'http://127.0.0.1:8000',
+    },
+  },
 })

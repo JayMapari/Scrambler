@@ -3,21 +3,59 @@ import {
   ArrowRight,
   ArrowUpRight,
   FileText,
+  CircleHelp,
+  Moon,
+  Sun,
   FolderOpen,
-  Menu,
-  X,
   Plus,
   ScanText,
   MessagesSquare,
   ListChecks,
 } from './icons'
 
-export function Logo() {
+export function Logo({ onClick }: { onClick?: () => void }) {
   return (
-    <a href="#" className="brand inline-flex items-center gap-2.5">
-      <img src="/mark.svg" width="33" height="33" alt="" />
+    <a href="#" className="brand" onClick={onClick}>
+      <img src="/mark.svg" width="36" height="40" alt="" />
       Scrambler
     </a>
+  )
+}
+
+export function Header({ onHome }: { onHome?: () => void }) {
+  const [light, setLight] = useState(() => document.documentElement.dataset.theme === 'light')
+  function selectTheme(mode: 'light' | 'dark') {
+    setLight(mode === 'light')
+    document.documentElement.dataset.theme = mode
+    document.querySelector('meta[name="theme-color"]')?.setAttribute(
+      'content', mode === 'light' ? '#f8f8fc' : '#090910',
+    )
+    try {
+      localStorage.setItem('scrambler.theme', mode)
+    } catch {
+      // The chosen mode still applies when browser storage is disabled.
+    }
+  }
+  return (
+    <header className="site-header">
+      <div className="wrap topbar">
+        <Logo onClick={onHome} />
+        <nav aria-label="Main">
+          <a className="guide-link" href="#how-it-works" aria-label="How it works">
+            <CircleHelp size={17} /><span>How it works</span>
+          </a>
+          <a className="library-link" href="#projects" aria-label="My projects">
+            <FolderOpen size={17} /><span>My projects</span>
+          </a>
+        </nav>
+        <div role="group" aria-label="Theme" className="theme-switch">
+          <button aria-label="Light mode" title="Light mode" aria-pressed={light}
+            onClick={() => selectTheme('light')}><Sun size={17} /></button>
+          <button aria-label="Dark mode" title="Dark mode" aria-pressed={!light}
+            onClick={() => selectTheme('dark')}><Moon size={17} /></button>
+        </div>
+      </div>
+    </header>
   )
 }
 
@@ -63,15 +101,15 @@ const features = [
 const faqs = [
   [
     'What can I use as a project description?',
-    'Start with notes from a meeting, a client email, or a few sentences about what you want to build. Include exclusions and dates if you know them.',
+    'Type your notes, paste a screenshot, or attach images and PDFs in the Requirements step. Choose Read files to send attachments to Gemini. Check the extracted text and edit it before analysis.',
   ],
   [
     'How does the analysis work?',
-    'This first version uses local rules to split statements, flag common ambiguities, and suggest questions. It can miss context, so review the results before confirming any requirement.',
+    'Google Gemini analyzes your description and suggests questions. When you confirm a requirement, Gemini uses its current wording and clarifications to draft a criterion for your review. Only you can approve it.',
   ],
   [
     'Where are my projects saved?',
-    'Projects and decision history stay in this browser on this device. Clearing site data removes them. Export a brief to keep a separate copy.',
+    'Local projects and decision history stay in this browser. Clearing site data removes local projects. Server projects stay in your account. Export a brief to keep a separate copy.',
   ],
   [
     'Can I share the brief with my team?',
@@ -80,66 +118,24 @@ const faqs = [
 ]
 
 export function Landing({ onExample }: { onExample: () => void }) {
-  const [menu, setMenu] = useState(false)
   const [active, setActive] = useState(0)
   const feature = features[active]
   return (
-    <main>
-      <section className="hero">
-        <div className="wave" aria-hidden="true">
-          <img src="/looper.svg" alt="" />
-        </div>
-        <header className="topbar wrap">
-          <Logo />
-          <nav id="site-nav" className={menu ? 'open' : ''} onClick={() => setMenu(false)}>
-            <a href="#how-it-works">How it works</a>
-            <a href="#features">Features</a>
-            <a href="#faq">FAQ</a>
-          </nav>
-          <div className="flex gap-3 items-center justify-self-end">
-            <a className="btn small" href="#projects">
-              <FolderOpen size={17} />
-              My projects
-            </a>
-            <button
-              className="md:hidden"
-              aria-label="Toggle navigation"
-              aria-controls="site-nav"
-              aria-expanded={menu}
-              onClick={() => setMenu(!menu)}
-            >
-              {menu ? <X /> : <Menu />}
-            </button>
-          </div>
-        </header>
-        <div className="pitch">
-          <h1>
-            <span className="gradient">From rough ideas</span>
-            <br />
-            to clear requirements.
-          </h1>
-          <p>
-            Scrambler turns messy project descriptions into structured briefs with clear scope,
-            focused questions, and testable acceptance criteria.
-          </p>
-          <div className="actions flex justify-center">
-            <a href="#new" className="btn primary">
-              Start a project <ArrowRight size={19} />
-            </a>
-            <button onClick={onExample} className="btn">
-              <FileText size={18} />
-              View example
-            </button>
-          </div>
-        </div>
-      </section>
+    <main className="guide">
       <section className="wrap section" id="how-it-works">
-        <h2>How it works</h2>
-        <div className="grid md:grid-cols-3 gap-10">
+        <div className="flex items-center justify-between flex-wrap gap-4 mb-10">
+          <h1>How it works</h1>
+          <nav aria-label="Guide" className="flex items-center gap-5">
+            <a href="#features" className="link">Features</a>
+            <a href="#faq" className="link">FAQ</a>
+            <a href="#new" className="btn small primary">Start a project <ArrowRight size={16} /></a>
+          </nav>
+        </div>
+        <div className="grid md:grid-cols-3 gap-5">
           {steps.map(([Icon, title, body], i) => (
-            <article key={title}>
+            <article className="panel" key={title}>
               <div className="flex items-center justify-between mb-6">
-                <Icon color="#a68aff" size={30} />
+                <Icon color="var(--accent)" size={28} />
                 <span className="muted">0{i + 1}</span>
               </div>
               <h3>{title}</h3>
