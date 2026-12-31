@@ -8,19 +8,21 @@ import './style.css'
 import { Header, Landing } from './Landing'
 import { Chat, emptyChat } from './Chat'
 import { createProject, example, exampleReview, groupProjects, type Project } from './model'
-import { draftError, requestAnalysis } from './analysis'
+import { draftError, requestAnalysis, SignInRequired } from './analysis'
 import { Workspace } from './Workspace'
-import { Account, Login } from './Account'
+import { Account, Login, ServerProjects } from './Account'
 import { ProjectRow } from './ProjectRow'
-import { completeSignIn } from './session'
+import {
+  clearLocalSession, cognitoConfigured, completeSignIn, fetchAuthConfig, loadLocalSession,
+  restoreLocalSession, type AuthConfig, type Session,
+} from './session'
 
-const accounts = import.meta.env.MODE === 'projects'
+const projectsMode = import.meta.env.MODE === 'projects'
 const params = new URLSearchParams(location.search)
-const returning = accounts && (params.has('code') || params.has('error'))
-if (returning) history.replaceState(null, '', location.pathname + '#account')
+const returning = cognitoConfigured && (params.has('code') || params.has('error'))
+if (returning) history.replaceState(null, '', location.pathname + '#projects')
 
-const key = 'scrambler.projects.v1'
-function load(): Project[] {
+function load(key: string): Project[] {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '[]')
     return Array.isArray(saved) ? saved : []
@@ -30,22 +32,94 @@ function load(): Project[] {
 }
 
 function App() {
-  const [route, setRoute] = useState(location.hash)
-  const [session, setSession] = useState<Awaited<ReturnType<typeof completeSignIn>>>()
-  const [connecting, setConnecting] = useState(returning)
+  const [saved, setSaved] = useState(() => cognitoConfigured ? undefined : loadLocalSession())
+  const [session, setSession] = useState<Session>()
+  const [connecting, setConnecting] = useState(returning || Boolean(saved))
   const [loginError, setLoginError] = useState('')
+
+  function disconnect() {
+    clearLocalSession()
+    setSession(undefined)
+  }
+
   useEffect(() => {
-    if (returning) completeSignIn(params)
-      .then(setSession)
-      .catch(() => setLoginError('Could not complete sign-in. Please try again.'))
-      .finally(() => setConnecting(false))
-  }, [])
+    const pending = returning ? completeSignIn(params) : saved && restoreLocalSession(saved)
+    if (!pending) return
+    pending.then(setSession).catch(() => {
+      disconnect()
+      setLoginError(saved ? 'Please sign in again to open your projects.' : 'Could not complete sign-in. Please try again.')
+      history.replaceState(null, '', saved ? '#login' : '#account')
+    }).finally(() => {
+      setSaved(undefined)
+      setConnecting(false)
+    })
+  }, [saved])
+
   useEffect(() => {
     if (!session) return
-    const timer = setTimeout(() => setSession(undefined), session.expires - Date.now())
-    return () => clearTimeout(timer)
+    const timer = setTimeout(disconnect, Math.max(0, session.expires - Date.now()))
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('scrambler.logout')
+    if (channel) channel.onmessage = ({ data }) => {
+      if (data?.provider === session.provider && data.subject === session.subject) disconnect()
+    }
+    function onPageShow(event: PageTransitionEvent) {
+      // A page restored from browser history might have missed a logout.
+      if (event.persisted) location.reload()
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      clearTimeout(timer)
+      channel?.close()
+      window.removeEventListener('pageshow', onPageShow)
+    }
   }, [session])
-  const [projects, setProjects] = useState(load)
+
+  if (connecting) return <main className="wrap pt-10" role="status">Checking your session…</main>
+
+  // The legacy v1 list mixed owners. Leave it untouched and never guess who owns it.
+  const owner = session ? session.provider + ':' + session.subject : 'guest'
+  return <ProjectApp key={owner} storageKey={'scrambler.projects.v2:' + owner}
+    session={session} disconnect={disconnect} loginError={loginError}
+    onAuthenticated={next => {
+      if (location.hash === '#account') history.replaceState(null, '', '#projects')
+      setLoginError('')
+      setSession(next)
+    }} />
+}
+
+// Remount the entire workspace on identity changes, including drafts, files and history.
+function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticated }: {
+  session?: Session
+  storageKey: string
+  disconnect: () => void
+  loginError: string
+  onAuthenticated: (session: Session) => void
+}) {
+  const [route, setRoute] = useState(location.hash)
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>()
+  const [authAttempt, setAuthAttempt] = useState(0)
+  const accounts = projectsMode || cognitoConfigured || authConfig?.local || Boolean(session)
+  const authRoute = route === '#login' || route === '#signup'
+  const listing = route === '#projects' || route.startsWith('#projects/')
+  const needsLogin = projectsMode && !session
+  const account = route === '#account' || route.startsWith('#account/') || authRoute ||
+    (needsLogin && (listing || route.startsWith('#project/')))
+  useEffect(() => {
+    if (cognitoConfigured || session) return
+    const controller = new AbortController()
+    void fetchAuthConfig(controller.signal).then((config) => {
+      if (!controller.signal.aborted) setAuthConfig(config)
+    })
+    return () => controller.abort()
+  }, [authAttempt, session])
+  useEffect(() => {
+    // Redirect before mounting the library so its requests match the current hash.
+    if (session && authRoute) {
+      history.replaceState(null, '', '#projects')
+      setRoute('#projects')
+    }
+  }, [session, authRoute])
+  const [projects, setProjects] = useState(() => needsLogin ? [] : load(storageKey))
   const [warning, setWarning] = useState(false)
   const [demo, setDemo] = useState(() => ({
     ...createProject(example.name, example.source, 'Example client', exampleReview),
@@ -80,37 +154,38 @@ function App() {
     }
     update()
     window.addEventListener('hashchange', update)
-    return () => window.removeEventListener('hashchange', update)
-  }, [])
-  function save(p: Project) {
-    if (p.id === 'example') {
-      setDemo(p)
-      return
+    return () => {
+      active.current?.abort()
+      window.removeEventListener('hashchange', update)
     }
-    const updated = [p, ...projects.filter((other) => other.id !== p.id)]
+  }, [])
+  function persist(updated: Project[]) {
+    if (needsLogin) return
     setProjects(updated)
     try {
-      localStorage.setItem(key, JSON.stringify(updated))
+      localStorage.setItem(storageKey, JSON.stringify(updated))
       setWarning(false)
     } catch {
       setWarning(true)
     }
+  }
+  function save(p: Project) {
+    if (p.id === 'example') setDemo(p)
+    else persist([p, ...projects.filter((other) => other.id !== p.id)])
   }
   function removeMany(ids: Set<string>) {
-    const updated = projects.filter((other) => !ids.has(other.id))
-    setProjects(updated)
-    try {
-      localStorage.setItem(key, JSON.stringify(updated))
-      setWarning(false)
-    } catch {
-      setWarning(true)
-    }
+    persist(projects.filter((other) => !ids.has(other.id)))
   }
   function remove(id: string) {
+    // A group URL uses a member ID so names never appear in browser history.
+    if (id === groupId) {
+      const remaining = selectedGroup?.projects.find(project => project.id !== id)
+      if (remaining) location.replace('#projects/' + remaining.id)
+    }
     removeMany(new Set([id]))
   }
   async function analyzeProject(sourceOverride?: string) {
-    if (active.current) return
+    if (active.current || needsLogin) return
     const { name, actor } = chat
     const source = sourceOverride ?? chat.source
     const controller = new AbortController()
@@ -127,7 +202,9 @@ function App() {
       setChat(emptyChat)
       location.hash = 'project/' + project.id
     } catch (error) {
-      if (!controller.signal.aborted) setAnalysisError(draftError(error))
+      if (controller.signal.aborted) return
+      if (session && error instanceof SignInRequired) disconnect()
+      else setAnalysisError(draftError(error))
     } finally {
       if (active.current === controller) {
         active.current = null
@@ -140,17 +217,31 @@ function App() {
   const currentGroup = current && current.id !== 'example'
     ? groups.find((group) => group.key === current.name.trim().toLocaleLowerCase())
     : undefined
-  const groupKey = route.startsWith('#projects/') ? decodeURIComponent(route.slice('#projects/'.length)) : ''
-  const selectedGroup = groupKey ? groups.find((group) => group.key === groupKey) : undefined
-  const account = accounts && (route === '#account' || route.startsWith('#account/'))
+  const groupId = route.startsWith('#projects/') ? route.slice('#projects/'.length) : ''
+  const selectedGroup = groupId ? groups.find(group => group.projects.some(p => p.id === groupId)) : undefined
   const guide = ['#how-it-works', '#features', '#faq'].includes(route)
-  const listing = route === '#projects' || route.startsWith('#projects/')
   const creating = !account && !guide && !current && !listing && !route.startsWith('#project/')
+  const authenticating = account && !session
+  const emptyLibrary = !groups.length && (
+    <div className="panel library-empty">
+      <FolderOpen size={32} />
+      <h3>No saved projects yet</h3>
+      <p className="my-3 muted">Start a project or explore a sample brief.</p>
+      <a className="link" href="#example">
+        View example <ArrowRight size={16} />
+      </a>
+    </div>
+  )
   return (
-    <div className={'app min-h-screen' + (creating ? ' chat-shell' : '')}>
-      <Header onHome={resetHome} />
+    <div className={'app min-h-screen' + (creating || authenticating ? ' chat-shell' : '')}>
+      <Header
+        onHome={resetHome}
+        authHref={accounts ? (session ? '#account' : '#login') : undefined}
+        authLabel={session ? (session.user?.name || 'Account') : 'Sign in'}
+        signedIn={Boolean(session)}
+      />
       {guide ? <Landing onExample={() => (location.hash = 'example')} /> : (
-      <main className={creating ? 'wrap chat-page' : 'wrap pb-20 pt-10'}>
+      <main className={creating ? 'wrap chat-page' : authenticating ? 'wrap auth-page' : 'wrap pb-20 pt-10'}>
         {!account && warning && (
           <p role="alert">
             Browser storage unavailable. Changes are only in memory. Export your brief before
@@ -158,9 +249,21 @@ function App() {
           </p>
         )}
         {account ? (
-          connecting ? <p role="status">Signing in…</p> :
-          session ? <Account key={route} route={route} token={session.token}
-            disconnect={() => setSession(undefined)} /> : <Login error={loginError} />
+          session && authRoute ? <p role="status">Signing in…</p> :
+          session && route.startsWith('#account/') && route !== '#account/' ?
+            <ServerProjects key={route} route={route} token={session.token} disconnect={disconnect} /> :
+          session ? <Account session={session} disconnect={disconnect} /> : (
+            <Login
+              error={loginError}
+              config={authConfig}
+              retry={() => {
+                setAuthConfig(undefined)
+                setAuthAttempt(attempt => attempt + 1)
+              }}
+              initialMode={route === '#signup' ? 'signup' : 'login'}
+              onAuthenticated={onAuthenticated}
+            />
+          )
         ) : current ? (
           <Workspace
             key={current.id}
@@ -168,13 +271,14 @@ function App() {
             save={save}
             versions={currentGroup?.projects}
             token={session?.token}
-            requiresLogin={accounts && !session}
+            requiresLogin={needsLogin}
+            disconnect={disconnect}
           />
         ) : creating ? (
           <Chat key={chatKey} draft={chat} update={setChat} submit={analyzeProject} busy={pending} token={session?.token}
             error={analysisError && analysisError + ' Nothing was saved.'}
-            requiresLogin={accounts && !session} />
-        ) : groupKey ? (
+            requiresLogin={needsLogin} disconnect={disconnect} />
+        ) : groupId ? (
           <div className="narrow mx-auto">
             <a href="#projects" className="link mb-6">
               <ArrowLeft size={16} />
@@ -207,8 +311,8 @@ function App() {
                 )
               })
             ) : (
-              <div className="panel text-center">
-                <FolderOpen size={32} className="mx-auto mb-5" />
+              <div className="panel library-empty">
+                <FolderOpen size={32} />
                 <h3>No saved versions left</h3>
                 <p className="my-3 muted">Return to your projects list to start or open another project.</p>
                 <a className="link" href="#projects">
@@ -219,19 +323,32 @@ function App() {
           </div>
         ) : (
           <div className="narrow mx-auto">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-7">
               <h1>My projects</h1>
-              <a href="#new" className="small primary btn">
-                <Plus size={16} />
-                New project
-              </a>
+              <div className="flex flex-wrap gap-2">
+                <a href="#new" className={session ? 'small btn' : 'small primary btn'}>
+                  <Plus size={16} />
+                  {session ? 'New browser project' : 'New project'}
+                </a>
+                {session && <a className="btn small primary" href="#account/new">
+                  <Plus size={16} /> New server project
+                </a>}
+              </div>
             </div>
-            <p className="muted my-6">Saved in this browser on this device.</p>
-            {accounts && <a className="link mb-5" href="#account">Open server projects →</a>}
+            {session ? (
+              <ServerProjects key={route} route={route} token={session.token}
+                disconnect={disconnect} empty={emptyLibrary} />
+            ) : (
+              <p className="muted mb-6">
+                Guest projects are available to anyone using this browser.{' '}
+                {accounts && <a className="link" href="#login">Sign in to see your projects</a>}
+              </p>
+            )}
+            {session && groups.length > 0 && <h2 className="text-xl mt-7">Saved in this browser</h2>}
             {groups.map((group) => {
               const latest = group.projects[0]
               const href = group.projects.length > 1
-                ? '#projects/' + encodeURIComponent(group.key)
+                ? '#projects/' + latest.id
                 : '#project/' + latest.id
               return (
                 <ProjectRow
@@ -245,16 +362,7 @@ function App() {
                 />
               )
             })}
-            {!groups.length && (
-              <div className="panel text-center">
-                <FolderOpen size={32} className="mx-auto mb-5" />
-                <h3>No saved projects yet</h3>
-                <p className="my-3 muted">Start a project or explore a sample brief.</p>
-                <a className="link" href="#example">
-                  View example <ArrowRight size={16} />
-                </a>
-              </div>
-            )}
+            {!session && emptyLibrary}
           </div>
         )}
       </main>

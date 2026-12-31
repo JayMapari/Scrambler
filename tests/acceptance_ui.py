@@ -101,7 +101,9 @@ class Acceptance(unittest.TestCase):
 
         def offline(route):
             url = urlsplit(route.request.url)
-            if url.path == "/api/v1/analysis/extract":
+            if url.path == "/api/v1/auth/config":
+                route.fulfill(json={"local": False, "cognito": False})
+            elif url.path == "/api/v1/analysis/extract":
                 self.extract_requests.append(route.request)
                 if self.extract_handler is not None:
                     self.extract_handler(route)
@@ -123,6 +125,52 @@ class Acceptance(unittest.TestCase):
 
         self.page.route("**/*", offline)
         self.page.goto(ORIGIN + "/#new", timeout=30000)
+
+    def test_optional_preview_accounts_preserve_guest_chat(self):
+        page = self.page
+        page.route("**/api/v1/auth/config", lambda route: route.fulfill(
+            json={"local": True, "cognito": False}))
+        page.reload()
+        page.get_by_role("link", name="Sign in", exact=True).click()
+        expect(page).to_have_url(ORIGIN + "/#login")
+        page.get_by_role("tab", name="Sign up").click()
+        expect(page).to_have_url(ORIGIN + "/#signup")
+        page.reload()
+        expect(page.get_by_label("Full name")).to_be_visible()
+        page.get_by_role("link", name="Scrambler").click()
+        expect(page.get_by_label("Project name", exact=True)).to_be_enabled()
+        expect(page.get_by_text("Sign in to use Gemini")).to_have_count(0)
+
+    def test_preview_keeps_guest_and_account_projects_separate(self):
+        page = self.page
+        page.route("**/api/v1/auth/config", lambda route: route.fulfill(
+            json={"local": True, "cognito": False}))
+        page.route("**/api/v1/auth/login", lambda route: route.fulfill(json={
+            "access_token": "scr_fixture", "expires_in": 3600,
+            "user": {"subject": "member", "email": "member@example.com", "name": "Sam"},
+        }))
+        page.route("**/api/v1/auth/logout", lambda route: route.fulfill(status=204))
+        page.route("**/api/v1/projects", lambda route: route.fulfill(json=[]))
+        page.reload()
+        self.start(GUEST, "Guest project", items=[item(GUEST)])
+        page.get_by_role("link", name="Sign in", exact=True).click()
+        page.get_by_label("Email address").fill("member@example.com")
+        page.get_by_label("Password", exact=True).fill("test password")
+        self.click("Sign in")
+        expect(page).to_have_url(ORIGIN + "/#projects")
+        expect(page.get_by_text("No saved projects yet")).to_be_visible()
+        page.goto(ORIGIN + "/#new")
+        self.start(REVISION, "Member project", items=[item(REVISION)])
+        private = page.url
+        page.goto(ORIGIN + "/#account")
+        self.click("Sign out")
+        expect(page.get_by_label("Email address")).to_be_visible()
+        for url in (ORIGIN + "/#projects", private):
+            page.goto(url)
+            page.reload()
+            expect(page.get_by_role("link", name="Guest project")).to_be_visible()
+            expect(page.get_by_text("Member project", exact=True)).to_have_count(0)
+            expect(page.get_by_text(REVISION, exact=True)).to_have_count(0)
 
     def click(self, name, within=None):
         (within or self.page).get_by_role("button", name=name, exact=True).click()
@@ -171,6 +219,7 @@ class Acceptance(unittest.TestCase):
         expect(cube.locator(".strip")).to_have_count(16)
         self.assertTrue(cube.locator(".strip").evaluate_all("rows => rows.every(row => row.children.length === 4)"))
         self.assertGreater(cube.evaluate("el => el.getAnimations({subtree:true}).length"), 0)
+        expect(self.page.get_by_role("button", name="Pause animation")).to_have_count(0)
         self.page.emulate_media(reduced_motion="reduce")
         self.assertEqual(cube.evaluate("el => el.getAnimations({subtree:true}).length"), 0)
 
@@ -548,7 +597,7 @@ class Acceptance(unittest.TestCase):
                     self.assertNotIn(absent, body)
                     self.assertNotIn(replacement, body)
                     self.assertIn("Ambiguous 1. The site must load fast.", body)
-                    self.assertIn("Open questions What response time", body)
+                    self.assertIn("Open questions 1. What response time is fast?", body)
                     self.assertNotIn("Pending approvals", body)
 
     def test_multiline_print_layout(self):
@@ -818,7 +867,7 @@ class Acceptance(unittest.TestCase):
         self.assertTrue(all(r.method == "POST" for r in self.extract_requests))
         expected_source = "\n\n".join(f"[{name}]\n{text}" for name, _, _, text in payloads)
         self.assertEqual([r.post_data_json for r in self.requests], [{"source": expected_source}])
-        self.assertNotIn("base64", self.page.evaluate("localStorage.getItem('scrambler.projects.v1')"))
+        self.assertNotIn("base64", self.page.evaluate("localStorage.getItem('scrambler.projects.v2:guest')"))
 
     def test_chat_upload_removal_and_webp(self):
         self.requirements_step()

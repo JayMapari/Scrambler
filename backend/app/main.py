@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException
 
 from .api import router
 from .access import ProjectNotFound
-from .database import get_engine, projects, revisions, documents, members, access_log
+from .database import get_engine, projects, revisions, documents, members, access_log, users, sessions
 
 app = FastAPI(title="Scrambler", version="1")
 app.include_router(router)
@@ -26,7 +26,7 @@ def health():
 @app.get("/readyz")
 def ready():
     with get_engine().connect() as db:
-        for table in (projects, revisions, members, access_log, documents):
+        for table in (projects, revisions, members, access_log, documents, users, sessions):
             db.execute(select(table).limit(0))
     return {"status": "ready"}
 

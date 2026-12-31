@@ -5,8 +5,8 @@ const indices = [0, 1, 2, 3]
 // Each slice has its own four side strips and a solid interior for quarter turns.
 export function Cube() {
   return (
-    <div className="constellation" aria-hidden="true">
-      <svg viewBox="0 0 600 240" className="orbit">
+    <div className="constellation">
+      <svg viewBox="0 0 600 240" className="orbit" aria-hidden="true">
         <defs>
           <linearGradient id="track">
             <stop stopColor="#2ee7ff" stopOpacity="0" />
@@ -17,10 +17,15 @@ export function Cube() {
           </linearGradient>
           <path id="star" d="M0 -9 Q1 -1 7 0 Q1 1 0 9 Q-1 1 -7 0 Q-1 -1 0 -9" />
         </defs>
-        <g fill="none" stroke="url(#track)" strokeWidth=".8">
-          <ellipse cx="300" cy="124" rx="246" ry="46" transform="rotate(-12 300 124)" opacity=".44" />
-          <ellipse cx="300" cy="124" rx="218" ry="44" transform="rotate(13 300 124)" opacity=".28" />
-        </g>
+        {[-12, 15].map((angle, i) => (
+          <g key={angle} transform={`translate(300 120) rotate(${angle})`}>
+            <ellipse rx={i ? 222 : 260} ry="54" fill="none" stroke="url(#track)" opacity=".65" />
+            <ellipse rx={i ? 222 : 260} ry="54" pathLength="100" fill="none"
+              className={i ? 'satellite reverse' : 'satellite'}
+              stroke={i ? '#f699ff' : '#67edff'} strokeWidth="5"
+              strokeLinecap="round" strokeDasharray=".05 99.95" />
+          </g>
+        ))}
         <g className="stardust">
           <use href="#star" x="166" y="78" fill="#66dfff" />
           <use href="#star" x="452" y="147" fill="#e79eff" />
@@ -32,7 +37,7 @@ export function Cube() {
           <circle cx="490" cy="191" r="1.5" fill="#d693ff" />
         </g>
       </svg>
-      <div className="levitate">
+      <div className="levitate" aria-hidden="true">
         <div className="puzzle">
           {indices.map(row => (
             <div className="slice" key={row}>

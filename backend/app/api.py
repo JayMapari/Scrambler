@@ -9,10 +9,14 @@ from sqlalchemy import Engine
 
 from .access import Grant, project_access
 from .attachments import MIME_TYPES, read_attachment
-from .auth import bearer, current_user
+from .auth import auth_engine, bearer, current_user
 from .database import get_engine
 from .documents import DOCX, brief_document
 from .gemini import get_provider
+from .local_auth import (
+    AuthSession, AuthUser, LoginRequest, SignupRequest,
+    get_local_user, local_auth_enabled, login_user, logout_token, signup_user,
+)
 from .projects import (
     Project, ProjectRequest, StaleVersion, Summary,
     create_project, delete_project, get_project, list_projects, read_target,
@@ -30,10 +34,45 @@ Analyzer = Annotated[Provider, Depends(get_provider)]
 
 def authorize_analysis(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    engine: Annotated[Engine | None, Depends(auth_engine)] = None,
 ) -> None:
     if os.getenv("SCRAMBLER_PREVIEW") == "1" and not os.getenv("COGNITO_ISSUER"):
         return
-    current_user(credentials)
+    current_user(credentials, engine)
+
+
+@router.get("/auth/config")
+def auth_config() -> dict[str, bool]:
+    cognito = os.getenv("COGNITO_ISSUER", "").startswith("https://") and bool(os.getenv("COGNITO_CLIENT_ID"))
+    return {"local": local_auth_enabled(), "cognito": cognito}
+
+
+@router.post("/auth/signup", status_code=201)
+async def signup(request: SignupRequest, engine: Storage) -> AuthSession:
+    return await run_in_threadpool(signup_user, engine, request)
+
+
+@router.post("/auth/login")
+async def login(request: LoginRequest, engine: Storage) -> AuthSession:
+    return await run_in_threadpool(login_user, engine, request)
+
+
+@router.post("/auth/logout", status_code=204, response_class=Response)
+async def logout(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    engine: Annotated[Engine | None, Depends(auth_engine)],
+) -> Response:
+    if engine is not None and credentials is not None:
+        await run_in_threadpool(logout_token, engine, credentials.credentials)
+    return Response(status_code=204)
+
+
+@router.get("/auth/me")
+def auth_me(actor: Actor, engine: Storage) -> AuthUser:
+    user = get_local_user(engine, actor)
+    if user is None:
+        raise HTTPException(404, "Account profile unavailable.")
+    return user
 
 
 @router.post(
