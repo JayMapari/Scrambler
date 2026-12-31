@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { draftError, requestCriterion } from './analysis'
+import { draftError, requestCriterion, SignInRequired } from './analysis'
 import type { Access, Action, Decision } from './projects'
 import { ScopeTools } from './ScopeTools'
 import { filterRequirements } from './filterRequirements'
@@ -82,10 +82,11 @@ export function Workspace({
   submit,
   token,
   requiresLogin,
+  disconnect,
   access,
   archivedBrief,
   versions,
-}: { project: Project; token?: string; requiresLogin?: boolean; access?: Access;
+}: { project: Project; token?: string; requiresLogin?: boolean; access?: Access; disconnect?: () => void;
      archivedBrief?: (version: number) => Promise<boolean>; versions?: Project[] } & (
   | { save: (project: Project) => void; submit?: never }
   | { save?: never; submit: (action: Action) => Promise<boolean> }
@@ -182,7 +183,9 @@ export function Workspace({
               AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), token)
             if (controller.signal.aborted || location.hash !== route) return false
           } catch (error) {
-            if (!controller.signal.aborted) setProblem(draftError(error) + ' Nothing was saved.')
+            if (controller.signal.aborted) return false
+            if (token && error instanceof SignInRequired) disconnect?.()
+            else setProblem(draftError(error) + ' Nothing was saved.')
             return false
           }
         }
@@ -205,9 +208,9 @@ export function Workspace({
     <div className="workspace mx-auto">
       <div className="no-print">
         <div className="flex flex-wrap gap-4 items-center justify-between mb-6">
-          <a href={demo ? '#' : submit ? '#account' : '#projects'} className="link">
+          <a href={demo ? '#' : '#projects'} className="link">
             <ArrowLeft size={16} />
-            {demo ? 'Home' : submit ? 'Server projects' : 'My projects'}
+            {demo ? 'Home' : 'My projects'}
           </a>
           {demo && (
             <a href="#new" className="btn small primary">
@@ -227,7 +230,7 @@ export function Workspace({
                 {' · '}
                 <a
                   className="link"
-                  href={'#projects/' + encodeURIComponent(p.name.trim().toLocaleLowerCase())}
+                  href={'#projects/' + p.id}
                 >
                   All {versions.length} versions
                 </a>
@@ -253,7 +256,7 @@ export function Workspace({
               onClick={() => setTab(tab, count ? target : undefined)}
             >
               <span className="stat-icon"><Icon size={21} aria-hidden="true" /></span>
-              <span><strong>{count}</strong> {label}</span>
+              <span><strong key={count}>{count}</strong> {label}</span>
             </button>
           ))}
         </div>
@@ -273,7 +276,7 @@ export function Workspace({
           <p className="muted mb-4">Last change undone. Earlier versions are available in History.</p>)}
       </div>
       {problem && <p role="alert" className="panel no-print mb-4">{problem}</p>}
-      <fieldset className="min-w-0 no-print" disabled={!!pending}>
+      <fieldset key={tab} className="min-w-0 no-print" disabled={!!pending}>
         {tab === 'Scope' && (
           <>
             {can('confirm') && <p className="muted mb-4">

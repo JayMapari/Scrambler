@@ -1,5 +1,5 @@
 .constellation {
-  --edge: clamp(82px, 11.8svh, 116px);
+  --edge: clamp(88px, 12.5svh, 122px);
   height: calc(2.08 * var(--edge));
   position: relative;
   display: grid;
@@ -29,12 +29,20 @@
   opacity: .48;
 }
 .orbit {
-  height: 114%;
+  height: 118%;
   width: 100%;
   position: absolute;
   overflow: visible;
 }
 .stardust { filter: drop-shadow(0 0 4px #a797ff); }
+.satellite {
+  stroke-dashoffset: -40;
+  filter: drop-shadow(0 0 4px #7bcaff);
+}
+.satellite.reverse {
+  stroke-dashoffset: -90;
+  filter: drop-shadow(0 0 4px #fc73ff);
+}
 .levitate {
   width: var(--edge);
   height: var(--edge);
@@ -75,11 +83,24 @@
 }
 .base { transform: rotateX(-90deg) translateZ(calc(var(--edge) / 8)); }
 .puzzle i {
-  background: #020207;
-  border: 1.85px solid currentColor;
-  border-radius: 17%;
-  margin: 1px;
-  box-shadow: 0 0 4px currentColor, inset 0 0 4px currentColor;
+  background: linear-gradient(145deg, color-mix(in srgb, currentColor 48%, #080920), #080922 74%);
+  border: 1.6px solid currentColor;
+  border-radius: 21%;
+  margin: 1.2px;
+  box-shadow: 0 0 5px currentColor, inset 0 0 6px color-mix(in srgb, currentColor 60%, transparent),
+    inset 0 1px 1px #ffffffb0;
+}
+.lid i { background: linear-gradient(150deg, #cec0ff, #7147dc 42%, #351469); }
+.strip i:nth-child(2), .slice:nth-child(3) .strip i:last-child {
+  background: linear-gradient(155deg, color-mix(in srgb, currentColor 82%, white), #241045 92%);
+}
+@keyframes orbit-travel { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
+@keyframes glimmer { 50% { opacity: .35; scale: .7; } }
+@media (prefers-reduced-motion: no-preference) {
+  .satellite { animation: orbit-travel 13s -5s linear infinite; }
+  .satellite.reverse { animation: orbit-travel 18s -2s linear reverse infinite; }
+  .stardust use { transform-origin: center; transform-box: fill-box; animation: glimmer 4s ease-in-out infinite; }
+  .stardust use:nth-child(even) { animation-delay: -2s; }
 }
 @keyframes float-cube {
   0%,100% { transform: translateY(-4px); }

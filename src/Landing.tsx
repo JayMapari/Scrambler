@@ -11,6 +11,7 @@ import {
   ScanText,
   MessagesSquare,
   ListChecks,
+  UserRound,
 } from './icons'
 
 export function Logo({ onClick }: { onClick?: () => void }) {
@@ -22,7 +23,12 @@ export function Logo({ onClick }: { onClick?: () => void }) {
   )
 }
 
-export function Header({ onHome }: { onHome?: () => void }) {
+export function Header({ onHome, authHref, authLabel, signedIn }: {
+  onHome?: () => void
+  authHref?: string
+  authLabel?: string
+  signedIn?: boolean
+}) {
   const [light, setLight] = useState(() => document.documentElement.dataset.theme === 'light')
   function selectTheme(mode: 'light' | 'dark') {
     setLight(mode === 'light')
@@ -47,6 +53,15 @@ export function Header({ onHome }: { onHome?: () => void }) {
           <a className="library-link" href="#projects" aria-label="My projects">
             <FolderOpen size={17} /><span>My projects</span>
           </a>
+          {authHref && (
+            <a
+              className={'auth-link' + (signedIn ? '' : ' auth-link-primary')}
+              href={authHref}
+              aria-label={signedIn ? 'Account' : 'Sign in'}
+            >
+              <UserRound size={17} /><span>{authLabel ?? (signedIn ? 'Account' : 'Sign in')}</span>
+            </a>
+          )}
         </nav>
         <div role="group" aria-label="Theme" className="theme-switch">
           <button aria-label="Light mode" title="Light mode" aria-pressed={light}

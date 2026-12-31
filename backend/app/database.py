@@ -50,6 +50,21 @@ documents = Table(
     Column("time", String(40), nullable=False),
     ForeignKeyConstraint(["project_id", "version"], ["revisions.project_id", "revisions.version"]),
 )
+users = Table(
+    "users", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("email", String(254), nullable=False, unique=True, index=True),
+    Column("name", String(80), nullable=False),
+    Column("password_hash", String(256), nullable=False),
+    Column("created_at", String(40), nullable=False),
+)
+sessions = Table(
+    "sessions", metadata,
+    Column("token_hash", String(64), primary_key=True),
+    Column("user_id", ForeignKey("users.id"), nullable=False, index=True),
+    Column("expires_at", Integer, nullable=False, index=True),
+    Column("created_at", String(40), nullable=False),
+)
 
 
 @lru_cache(maxsize=1)
@@ -57,7 +72,9 @@ def get_engine() -> Engine:
     url = os.getenv("DATABASE_URL", "").strip()
     if not url:
         raise HTTPException(503, "Project storage is not configured.")
-    if url.startswith("postgresql://"):
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+psycopg://", 1)
+    elif url.startswith("postgresql://"):
         url = url.replace("postgresql://", "postgresql+psycopg://", 1)
     return create_engine(url, hide_parameters=True, pool_pre_ping=True)
 

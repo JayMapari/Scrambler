@@ -29,3 +29,8 @@ export { default as AlertTriangle } from 'lucide-react/dist/esm/icons/triangle-a
 export { default as History } from 'lucide-react/dist/esm/icons/history.js'
 export { default as Undo2 } from 'lucide-react/dist/esm/icons/undo-2.js'
 export { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2.js'
+export { default as Eye } from 'lucide-react/dist/esm/icons/eye.js'
+export { default as EyeOff } from 'lucide-react/dist/esm/icons/eye-off.js'
+export { default as LogOut } from 'lucide-react/dist/esm/icons/log-out.js'
+export { default as UserRound } from 'lucide-react/dist/esm/icons/user-round.js'
+export { default as Mail } from 'lucide-react/dist/esm/icons/mail.js'

@@ -23,7 +23,7 @@ use the SQLite setting below. For PostgreSQL use a `postgresql+psycopg://` URL
 supplied through server configuration. A `postgresql://` URL selects the same
 driver. Run schema initialization once per empty database from the same working
 directory as the API. Run it again on existing installations to add
-`project_members`, `project_access_log` and `documents`. It preserves projects and
+`project_members`, `project_access_log`, `documents`, `users` and `sessions`. It preserves projects and
 revisions. PostgreSQL initialization takes a transaction-scoped advisory lock.
 Changes to existing columns still require migrations. Back up before upgrading.
 
@@ -34,6 +34,9 @@ $env:DATABASE_URL = 'sqlite:///./scrambler.db'
 ```
 
 Open `http://127.0.0.1:8000/docs` for typed request and response schemas.
+Email signup and login require a database and check for missing tables on first use.
+If the runtime database user cannot create tables, run the initialization step
+above with a migration account before starting the server.
 Use sample data only. Project records include the original source, full revision
 snapshots and actor identifiers. They persist until the database is removed.
 
@@ -43,6 +46,7 @@ snapshots and actor identifiers. They persist until the database is removed.
 | `GEMINI_MODEL` | Defaults to `gemini-3.5-flash-lite`. Analysis sends the description. Confirmation sends the current requirement and clarifications. |
 | `COGNITO_ISSUER` | HTTPS issuer of the user pool. Verification uses its signing keys. |
 | `COGNITO_CLIENT_ID` | App client ID expected on access tokens. |
+| `SCRAMBLER_LOCAL_AUTH` | Email accounts allow self-registration by default when `DATABASE_URL` is set and `COGNITO_ISSUER` is absent. Set to `0` to disable them. |
 | `SCRAMBLER_PREVIEW` | Set to `1` only for a loopback development preview with no issuer configured. This allows anonymous analysis, attachment extraction and criterion requests. |
 | `DATABASE_URL` | Required for project routes. Draft analysis and criterion requests work independently of storage. |
 | `SCRAMBLER_BUCKET` | Optional private S3 bucket name for server DOCX archives. Use a dedicated bucket per database. Leave unset to disable archival. |
@@ -53,7 +57,7 @@ process variables directly. Docker Compose passes the key from the root `.env`.
 For a direct Uvicorn run from `backend/`, install `python-dotenv` in the backend environment and
 add `--env-file ../.env` to the Uvicorn command to load the same settings.
 Use `Authorization: Bearer <access-token>` for
-authenticated calls. The verified Cognito subject supplies the actor. A project's creator is its owner.
+authenticated calls. The verified account ID supplies the actor. A project's creator is its owner.
 
 ## Project roles
 

@@ -29,6 +29,8 @@ from tests.jwks import local_pool
 ORIGIN = "http://127.0.0.1:5186"
 AUTH = "https://identity.invalid"
 SOURCE = "Users can view the catalog."
+ATTACHED_SOURCE = "[catalog.png]\n" + SOURCE
+DEADLINE = "Is there a fixed deadline?"
 SCREENSHOT = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 
 
@@ -38,17 +40,17 @@ class Provider:
         return json.dumps({"text": SOURCE})
 
     async def criterion(self, requirement):
-        assert requirement == SOURCE + "\nFixed deadline?\nYes\nWhen?\nMay 1"
+        assert requirement == f"{SOURCE}\n{DEADLINE}\nYes\nWhen?\nMay 1"
         return json.dumps({"text": "A user can open the catalog by May 1."})
 
     async def generate(self, source):
-        assert source == SOURCE
+        assert source in (SOURCE, ATTACHED_SOURCE)
         return json.dumps({
             "items": [
-                dict(text=source, source=source, status="Needs review", category="Functional"),
+                dict(text=SOURCE, source=SOURCE, status="Needs review", category="Functional"),
                 dict(text="Public catalog", source="", status="Assumed", category="Functional"),
             ],
-            "questions": [dict(item=0, type="Missing", prompt="Fixed deadline?", followUp="When?")],
+            "questions": [dict(item=0, type="Missing", prompt=DEADLINE, followUp="When?")],
         })
 
 
@@ -121,7 +123,7 @@ class ServerUI(unittest.TestCase):
             if url.path.startswith("/api/"):
                 self.api_requests.append(url.path)
                 if url.path == "/api/v1/projects" and req.method == "POST":
-                    self.assertEqual(req.post_data_json, {"name": "Demo", "source": SOURCE})
+                    self.assertEqual(req.post_data_json, {"name": "Demo", "source": ATTACHED_SOURCE})
                 response = self.client.request(req.method, url.path, content=req.post_data_buffer,
                                                headers={"Authorization": req.headers["authorization"],
                                                         "Content-Type": req.headers.get("content-type", "application/json")})
@@ -181,7 +183,7 @@ class ServerUI(unittest.TestCase):
         expect(page.get_by_role("textbox")).to_have_value("A user can open the catalog by May 1.")
         click("Approve")
         expect(page.get_by_text("Approved", exact=True)).to_be_visible()
-        page.get_by_role("link", name="Server projects", exact=True).first.click()
+        page.get_by_role("main").get_by_role("link", name="My projects").click()
         page.get_by_role("link", name="Demo Version 5").click()
         click("Brief")
         expect(page.get_by_text("Approved acceptance criteria", exact=True)).to_be_visible()
@@ -195,7 +197,7 @@ class ServerUI(unittest.TestCase):
         self.assertNotIn("Approved acceptance criteria", paragraphs)
         self.storage.put_object.assert_called_once()
         self.assertEqual(self.pool.paths, ["/pool/.well-known/jwks.json"])
-        self.assertIsNone(page.evaluate("localStorage.getItem('scrambler.projects.v1')"))
+        self.assertEqual(page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('scrambler.projects.'))"), [])
 
     def test_owner_undo_survives_reopening_and_preserves_prior_brief(self):
         page = self.page
@@ -213,12 +215,12 @@ class ServerUI(unittest.TestCase):
         expect(page.get_by_text("Version 3", exact=False)).to_be_visible()
         expect(undo).to_be_disabled()
         expect(page.get_by_role("textbox", name="When?")).to_have_count(0)
-        page.get_by_role("link", name="Server projects", exact=True).first.click()
+        page.get_by_role("main").get_by_role("link", name="My projects").click()
         page.get_by_role("link", name="Demo Version 3").click()
         expect(undo).to_be_disabled()
         page.get_by_role("button", name="History", exact=True).click()
         page.get_by_role("button", name="View brief v2").click()
-        expect(page.get_by_text("When?", exact=True)).to_be_visible()
+        expect(page.get_by_text("1. When?", exact=True)).to_be_visible()
         history = self.client.get(path, headers=owner).json()["history"]
         self.assertEqual(len(history), 3)
         self.assertEqual(history[2]["questions"], history[0]["questions"])
@@ -249,12 +251,15 @@ class ServerUI(unittest.TestCase):
         page.clock.install()
         login = page.get_by_role("button", name="Sign in with Cognito")
         login.click()
+        expect(page).to_have_url(ORIGIN + "/#projects")
+        page.get_by_role("link", name="Account", exact=True).click()
         expect(page.get_by_text("Your account ID · owner")).to_be_visible()
         self.assertIsNone(page.evaluate("sessionStorage.getItem('scrambler.login')"))
         page.clock.fast_forward(601_000)
         expect(login).to_be_visible()
         expect(page.get_by_text("Your account ID · owner")).to_have_count(0)
         login.click()
+        page.get_by_role("link", name="Account", exact=True).click()
         page.get_by_role("button", name="Sign out").click()
         expect(page).to_have_url(ORIGIN + "/")
         page.goto(ORIGIN + "/#account")
@@ -274,12 +279,12 @@ class ServerUI(unittest.TestCase):
 
         self.subject = "member"
         page.get_by_role("button", name="Sign in with Cognito").click()
-        expect(page.get_by_text("No server projects yet.")).to_be_visible()
+        expect(page.get_by_text("No saved projects yet")).to_be_visible()
         page.goto(ORIGIN + "/#account/" + project_id)
         expect(page.get_by_role("alert")).to_contain_text("unavailable to this account")
         expect(page.get_by_text(SOURCE)).to_have_count(0)
         grant("viewer")
-        page.get_by_role("link", name="Server projects", exact=True).click()
+        page.get_by_role("main").get_by_role("link", name="My projects").click()
         page.get_by_role("link", name="Demo Version 1").click()
         page.get_by_text("Project access · viewer").click()
         expect(page.get_by_role("button", name="Undo last change")).to_have_count(0)
@@ -289,10 +294,10 @@ class ServerUI(unittest.TestCase):
         expect(page.get_by_role("alert")).to_contain_text("No archived brief")
         expect(page.get_by_role("heading", name="Demo", exact=True)).to_be_visible()
         page.get_by_role("button", name="Questions", exact=True).click()
-        expect(page.get_by_text("Fixed deadline?", exact=True)).to_be_visible()
+        expect(page.get_by_text(DEADLINE, exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="Yes", exact=True)).to_have_count(0)
         grant("client")
-        page.get_by_role("link", name="Server projects", exact=True).first.click()
+        page.get_by_role("main").get_by_role("link", name="My projects").click()
         page.get_by_role("link", name="Demo Version 1").click()
         expect(page.get_by_text("Project access · client")).to_be_visible()
         page.get_by_role("button", name="Questions", exact=True).click()

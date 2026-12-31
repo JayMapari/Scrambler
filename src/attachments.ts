@@ -1,3 +1,5 @@
+import { SignInRequired } from './analysis.ts'
+
 const MAX_FILES = 3
 const MAX_TOTAL_BYTES = 8 * 1024 * 1024
 const MAX_EXTRACTED_CHARS = 500000
@@ -38,7 +40,7 @@ function isStrictTextPayload(value: unknown): value is { text: string } {
 
 function statusError(status: number): Error {
   if (status === 401) {
-    return new Error('Sign in to extract text from attachments.')
+    return new SignInRequired('Sign in to extract text from attachments.')
   }
   if (status === 413) {
     return new Error('Attachment is too large to extract. Use files up to 8 MB total.')

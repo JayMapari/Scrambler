@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight } from './icons'
+import { ArrowRight, FolderOpen } from './icons'
 
 function TrashBinIcon() {
   return (
@@ -53,6 +53,7 @@ export function ProjectRow({
   return (
     <div className="row project-row">
       <a href={href} className="project-link">
+        <span className="project-icon"><FolderOpen size={20} aria-hidden="true" /></span>
         <span>
           {name}
           {meta && (

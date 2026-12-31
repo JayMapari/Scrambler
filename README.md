@@ -27,7 +27,9 @@ After updating the source, run `docker compose up --build -d --wait` once to rep
 
 The sample settings enable anonymous analysis, attachment extraction and criterion requests for local use. Keep the port on loopback. Never put the key in a `VITE_*` variable or share the contents of `.env`.
 
-For accounts, set `SCRAMBLER_MODE=projects`, `SCRAMBLER_PREVIEW=0` and the two public `VITE_COGNITO_*` settings described below in the root `.env`. Configure the Cognito server variables in `.env.docker` and register `http://localhost:8080/` as the callback and sign-out URL. Use the default SQLite volume for local testing. Rebuild after changing modes. Both environment files are ignored by Git and excluded from the build context.
+For email accounts, choose **Sign in** and then **Sign up**, or open [Create account](http://localhost:8080/#signup). Docker uses the SQLite volume by default. The sample preview still allows guest analysis. To require sign-in for analysis, set `SCRAMBLER_MODE=projects` and `SCRAMBLER_PREVIEW=0` in the root `.env` and rebuild.
+
+To use Cognito, select projects mode, disable preview, and add the two public `VITE_COGNITO_*` settings described below in the root `.env`. Configure the Cognito server variables in `.env.docker` and register `http://localhost:8080/` as the callback and sign-out URL. Rebuild after changing modes. Both environment files are ignored by Git and excluded from the build context.
 
 ### Optional local PostgreSQL
 
@@ -72,13 +74,19 @@ Install the [FastAPI backend](backend/README.md) and start it on 127.0.0.1 port 
 | --- | --- | --- |
 | `npm run dev` | Browser projects and a fixed example | The example opens offline. For drafts use the same backend settings as analysis mode. |
 | `npm run dev:analysis` | Analyze with Gemini and save in the browser | Set `GEMINI_API_KEY` and `SCRAMBLER_PREVIEW=1` on a loopback backend without a Cognito issuer |
-| `npm run dev:projects` | Choose **Use server projects instead** at intake or open `/#account` | Configure the database, Gemini and Cognito. Initialize tables as described in the backend guide. |
+| `npm run dev:projects` | Open `/#projects` and choose **New server project** or **New browser project** | Configure the database and either email accounts or Cognito. Gemini is needed for analysis. |
 
-For accounts, configure a Cognito public app client without a secret. Enable [authorization code with PKCE](https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html), the openid scope and managed login. Register the exact frontend root URL including the trailing slash for callback and sign-out, for example `http://localhost:5173/`. Use HTTPS outside local development.
+For email accounts, start the [API with a database](backend/README.md#local-setup) and leave Cognito unset. Open `/#login` or `/#signup`. Email sessions survive reloads in the current tab and expire after 24 hours. Sign out from the account page.
+
+Sign-in and signup open **My projects**. **Server projects** includes projects you own and projects shared with you. **Saved in this browser** shows projects saved locally for your verified account in this browser profile. Signing out clears the active draft and closes that account’s workspace in other open tabs. Guest projects in preview mode have their own shared list. Projects mode requires sign-in to open the library.
+
+Earlier releases stored projects together under `scrambler.projects.v1` without verified owners. The app preserves that data in the browser but hides it from all libraries. The reviewer name cannot establish ownership. Browser storage remains accessible through the browser profile. Use separate browser profiles on shared devices and use server projects for server-enforced access controls.
+
+For Cognito, configure a public app client without a secret. Enable [authorization code with PKCE](https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html), the openid scope and managed login. Register the exact frontend root URL including the trailing slash for callback and sign-out, for example `http://localhost:5173/`. Use HTTPS outside local development.
 
 Set `VITE_COGNITO_ORIGIN` to the HTTPS login origin without a trailing slash and `VITE_COGNITO_CLIENT_ID` to the public app client ID in a root `.env.projects.local` file. The corresponding backend `COGNITO_CLIENT_ID` must match. Set `COGNITO_ISSUER` to the [user pool issuer](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-tokens-verifying-a-jwt.html). Never put secrets in Vite variables.
 
-The browser keeps the access token in memory. Reloading or expiration requires sign-in again. The API attributes decisions to the verified Cognito subject. Use one pool per database. It validates tokens locally until expiry without checking early revocation. The project build uses `npm run build:projects` and requires a same-origin API at `/api/v1/`. The combined Docker image serves both. In this mode, sign in before generating drafts for browser projects as well.
+The browser keeps the Cognito access token in memory. Reloading or expiration requires sign-in again. The API attributes decisions to the verified Cognito subject. Use one pool per database. It validates tokens locally until expiry without checking early revocation. The project build uses `npm run build:projects` and requires a same-origin API at `/api/v1/`. The combined Docker image serves both. In this mode, sign in before generating drafts for browser projects as well.
 
 ### Share a server project
 

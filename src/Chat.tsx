@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Cube } from './Cube'
-import { ArrowUp, Check, CirclePlay, CornerDownLeft, Lightbulb, LockKeyhole, Pencil, Sparkles } from './icons'
+import { ArrowRight, ArrowUp, Check, CirclePlay, CornerDownLeft, Lightbulb, LockKeyhole, Pencil, Sparkles } from './icons'
 import { example } from './model'
+import { SignInRequired } from './analysis'
 import { AttachmentControl, AttachmentPreviews } from './AttachmentTray'
 import { extractAttachment, validateAttachments } from './attachments'
 import './chat.css'
@@ -24,9 +25,10 @@ type Props = {
   server?: boolean
   requiresLogin?: boolean
   token?: string
+  disconnect?: () => void
 }
 
-export function Chat({ draft, update, submit, busy: analyzing, error, server, requiresLogin, token }: Props) {
+export function Chat({ draft, update, submit, busy: analyzing, error, server, requiresLogin, token, disconnect }: Props) {
   const { step, name, actor, files } = draft
   const [fileError, setFileError] = useState('')
   const [progress, setProgress] = useState('')
@@ -108,8 +110,9 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
       setProgress('')
       submit(combined)
     } catch (reason) {
-      if (!controller.signal.aborted)
-        setFileError(reason instanceof Error ? reason.message : 'Could not read this file. Try again.')
+      if (controller.signal.aborted) return
+      if (token && reason instanceof SignInRequired) disconnect?.()
+      else setFileError(reason instanceof Error ? reason.message : 'Could not read this file. Try again.')
     } finally {
       if (active.current === controller) {
         active.current = null
@@ -142,136 +145,139 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
       <div className="intake-intro">
         <Cube />
         <h1 id="chat-title">Let’s start <span>your project</span></h1>
-        {!step && <p>Start with a name, then share your requirements as text, images or PDFs.</p>}
+        {!step && <p>Turn notes, screenshots and PDFs into a project brief.</p>}
       </div>
-      <ol className="chat-progress" aria-label="Project setup">
-        {prompts.map(({ title }, index) => (
-          <li key={title} className={index < step ? 'complete' : ''} aria-current={index === step ? 'step' : undefined}>
-            <span>{index < step ? <Check aria-hidden="true" size={15} /> : index + 1}</span>
-            {title}
-          </li>
-        ))}
-      </ol>
-      <div className="chat-thread" role="log" aria-label="Project conversation">
-        {prompts.slice(0, step + 1).map(({ field, title }, index) => (
-          <div className="chat-turn" key={field}>
-            <div className="assistant-message">
-              <span className="assistant-avatar"><Sparkles aria-hidden="true" size={20} /></span>
-              <span className="chat-bubble">{questions[index]}</span>
-            </div>
-            {index < step && (
-              <div className="user-message">
-                <button type="button" disabled={busy || !!edit} aria-label={'Edit ' + title.toLowerCase()}
-                  onClick={() => setEdit({ index, value: draft[field] })}>
-                  <Pencil aria-hidden="true" size={15} />
-                </button>
-                <span className="chat-bubble">{draft[field]}</span>
+      <div className="chat-desk">
+        <ol className="chat-progress" aria-label="Project setup">
+          {prompts.map(({ title }, index) => (
+            <li key={title} className={index < step ? 'complete' : ''} aria-current={index === step ? 'step' : undefined}>
+              <span>{index < step ? <Check aria-hidden="true" size={15} /> : index + 1}</span>
+              {title}
+            </li>
+          ))}
+        </ol>
+        <div className="chat-thread" role="log" aria-label="Project conversation">
+          {prompts.slice(0, step + 1).map(({ field, title }, index) => (
+            <div className="chat-turn" key={field}>
+              <div className="assistant-message">
+                <span className="assistant-avatar"><Sparkles aria-hidden="true" size={20} /></span>
+                <span className="chat-bubble">{questions[index]}</span>
               </div>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className={'compose-area' + (dragging ? ' dropping' : '')}
-        onDragOver={event => {
-          if (!last || !event.dataTransfer.types.includes('Files')) return
-          event.preventDefault()
-          if (!busy) setDragging(true)
-        }}
-        onDragLeave={event => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
-        }}
-        onDrop={event => {
-          if (!last || !event.dataTransfer.files.length) return
-          event.preventDefault()
-          setDragging(false)
-          addFiles(Array.from(event.dataTransfer.files))
-        }}>
-        {edit && (
-          <div className="editing-note">
-            Editing {field.title.toLowerCase()}
-            <button type="button" onClick={() => setEdit(undefined)}>Cancel</button>
-          </div>
-        )}
-        {last && fileError && <p role="alert" className="chat-error">{fileError}</p>}
-        {last && error && <p role="alert" className="chat-error">{error}</p>}
-        {progress && <div className="file-progress chat-busy">
-          <span role="status" className="analyzing-status">
-            <span className="analyzing-text">{progress}</span>
-            <span className="analyzing-dots">
-              <span>.</span><span>.</span><span>.</span>
+              {index < step && (
+                <div className="user-message">
+                  <button type="button" disabled={busy || !!edit} aria-label={'Edit ' + title.toLowerCase()}
+                    onClick={() => setEdit({ index, value: draft[field] })}>
+                    <Pencil aria-hidden="true" size={15} />
+                  </button>
+                  <span className="chat-bubble">{draft[field]}</span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className={'compose-area' + (dragging ? ' dropping' : '')}
+          onDragOver={event => {
+            if (!last || !event.dataTransfer.types.includes('Files')) return
+            event.preventDefault()
+            if (!busy) setDragging(true)
+          }}
+          onDragLeave={event => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+          }}
+          onDrop={event => {
+            if (!last || !event.dataTransfer.files.length) return
+            event.preventDefault()
+            setDragging(false)
+            addFiles(Array.from(event.dataTransfer.files))
+          }}>
+          {edit && (
+            <div className="editing-note">
+              Editing {field.title.toLowerCase()}
+              <button type="button" onClick={() => setEdit(undefined)}>Cancel</button>
+            </div>
+          )}
+          {last && fileError && <p role="alert" className="chat-error">{fileError}</p>}
+          {last && error && <p role="alert" className="chat-error">{error}</p>}
+          {progress && <div className="file-progress chat-busy">
+            <span role="status" className="analyzing-status">
+              <span className="analyzing-text">{progress}</span>
+              <span className="analyzing-dots">
+                <span>.</span><span>.</span><span>.</span>
+              </span>
             </span>
-          </span>
-          <button type="button" className="link" onClick={() => active.current?.abort()}>Cancel</button>
-        </div>}
-        {overLimit && <p role="alert" className="chat-error">
-          Shorten the description by {value.length - field.limit} characters before analysis.
-        </p>}
-        {analyzing && (
-          <p role="status" className="chat-busy analyzing-status">
-            <span className="analyzing-text">Analyzing your requirements</span>
-            <span className="analyzing-dots">
-              <span>.</span><span>.</span><span>.</span>
-            </span>
-          </p>
-        )}
-        <form className={'chat-compose' + (last ? ' multiline' : '')} ref={composer} aria-busy={busy}
-          onSubmit={event => { event.preventDefault(); send() }}>
-          {last ? (
-            <>
-              <AttachmentPreviews files={files} disabled={busy}
-                onRemove={index => {
-                  setFileError('')
-                  update({ ...draft, files: files.filter((_, i) => i !== index) })
-                }} />
-              <textarea ref={textareaRef} aria-label="Project description" value={value} required={!hasFiles} rows={3}
-                maxLength={overLimit ? undefined : field.limit} placeholder={field.placeholder} disabled={busy}
-                onPaste={event => {
-                  if (!event.clipboardData.files.length) return
-                  event.preventDefault()
-                  addFiles(Array.from(event.clipboardData.files))
-                }}
-                onChange={event => change(event.target.value)}
-                onKeyDown={event => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            <button type="button" className="link" onClick={() => active.current?.abort()}>Cancel</button>
+          </div>}
+          {overLimit && <p role="alert" className="chat-error">
+            Shorten the description by {value.length - field.limit} characters before analysis.
+          </p>}
+          {analyzing && (
+            <p role="status" className="chat-busy analyzing-status">
+              <span className="analyzing-text">Analyzing your requirements</span>
+              <span className="analyzing-dots">
+                <span>.</span><span>.</span><span>.</span>
+              </span>
+            </p>
+          )}
+          <form className={'chat-compose' + (last ? ' multiline' : '')} ref={composer} aria-busy={busy}
+            onSubmit={event => { event.preventDefault(); send() }}>
+            {last ? (
+              <>
+                <AttachmentPreviews files={files} disabled={busy}
+                  onRemove={index => {
+                    setFileError('')
+                    update({ ...draft, files: files.filter((_, i) => i !== index) })
+                  }} />
+                <textarea ref={textareaRef} aria-label="Project description" value={value} required={!hasFiles} rows={3}
+                  maxLength={overLimit ? undefined : field.limit} placeholder={field.placeholder} disabled={busy}
+                  onPaste={event => {
+                    if (!event.clipboardData.files.length) return
                     event.preventDefault()
-                    send()
-                  }
-                }} />
-              <div className="chat-compose-footer">
-                <AttachmentControl disabled={busy} onAdd={addFiles} />
+                    addFiles(Array.from(event.clipboardData.files))
+                  }}
+                  onChange={event => change(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault()
+                      send()
+                    }
+                  }} />
+                <div className="chat-compose-footer">
+                  <AttachmentControl disabled={busy} onAdd={addFiles} />
+                  {!busy && (
+                    <button className={'chat-send' + (hasFiles ? ' read-files' : '')} aria-label={action} title={action} disabled={blocked}>
+                      <span>{action}</span>
+                      <ArrowUp aria-hidden="true" size={22} />
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <input aria-label={field.title} value={value} required autoComplete="off" enterKeyHint="next"
+                  maxLength={field.limit} placeholder={field.placeholder} disabled={busy}
+                  onChange={event => change(event.target.value)} />
                 {!busy && (
-                  <button className={'chat-send' + (hasFiles ? ' read-files' : '')} aria-label={action} title={action} disabled={blocked}>
-                    <span>{action}</span>
-                    <ArrowUp aria-hidden="true" size={22} />
+                  <button className="chat-send" aria-label={action} title={action} disabled={blocked}>
+                    <span>{edit ? 'Save' : 'Next'}</span>
+                    <ArrowRight aria-hidden="true" size={19} />
                   </button>
                 )}
-              </div>
-            </>
-          ) : (
-            <>
-              <input aria-label={field.title} value={value} required autoComplete="off" enterKeyHint="next"
-                maxLength={field.limit} placeholder={field.placeholder} disabled={busy}
-                onChange={event => change(event.target.value)} />
-              {!busy && (
-                <button className="chat-send" aria-label={action} title={action} disabled={blocked}>
-                  <ArrowUp aria-hidden="true" size={22} />
-                </button>
-              )}
-            </>
-          )}
-        </form>
-        <div className="compose-tools">
-          {last && !value && !hasFiles ? (
-            <button type="button" onClick={() => {
-              change(example.source)
-              composer.current?.querySelector('textarea')?.focus()
-            }}><Lightbulb size={16} /> Use example</button>
-          ) : last ? <span /> : (
-            <a href="#example"><CirclePlay size={16} /> View example</a>
-          )}
-          <span className="send-hint">{last ? 'Shift + Enter for a new line' : <>Press <kbd>Enter <CornerDownLeft size={12} /></kbd> to send</>}</span>
+              </>
+            )}
+          </form>
+          <div className="compose-tools">
+            {last && !value && !hasFiles ? (
+              <button type="button" onClick={() => {
+                change(example.source)
+                composer.current?.querySelector('textarea')?.focus()
+              }}><Lightbulb size={16} /> Use example</button>
+            ) : last ? <span /> : (
+              <a href="#example"><CirclePlay size={16} /> View example</a>
+            )}
+            <span className="send-hint">{last ? 'Shift + Enter for a new line' : <>Press <kbd>Enter <CornerDownLeft size={12} /></kbd> to send</>}</span>
+          </div>
+          {last && requiresLogin && <a className="link mt-2" href="#account">Sign in to use Gemini</a>}
         </div>
-        {requiresLogin && <a className="link" href="#account">Sign in to use Gemini</a>}
       </div>
       <div className="chat-info">
         <span><LockKeyhole size={14} /> {server ? 'Decisions use your account ID.' : 'Projects are saved in this browser.'}</span>
@@ -279,7 +285,7 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
           ? 'Attachments are read and analyzed with Gemini. Scrambler saves only the extracted text.'
           : 'Gemini analyzes your requirements. Use sample data.'}</span>}
         {!server && import.meta.env.MODE === 'projects' &&
-          <a href="#account" className="link">Use server projects instead →</a>}
+          <a href={requiresLogin ? '#login' : '#account/new'} className="link">{requiresLogin ? 'Sign in for server projects' : 'Use server projects instead'} <ArrowRight size={14} /></a>}
       </div>
     </section>
   )
