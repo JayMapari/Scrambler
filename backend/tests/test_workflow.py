@@ -85,3 +85,51 @@ class Workflow(unittest.TestCase):
                 Action(index=0, version=1, **fields)
         with self.assertRaises(ValueError):
             revise(self.start, Action(index=0, version=1, kind="confirm"), " ")
+
+    def test_accept_all_answers_skips_open_and_flagged_in_one_revision(self):
+        self.start["questions"] = [
+            dict(item=0, type="Missing", prompt="Q1", answer="A1"),
+            dict(item=0, type="Missing", prompt="Q2", answer="A2",
+                 assessment={"result": "Valid", "reason": "Clear.", "version": 1}),
+            dict(item=0, type="Missing", prompt="Q3", answer="Fast",
+                 assessment={"result": "Ambiguous", "reason": "Vague.", "version": 1}),
+            dict(item=0, type="Missing", prompt="Q4"),
+            dict(item=0, type="Missing", prompt="Q5", answer="A5",
+                 acceptedBy="earlier", acceptedVersion=1),
+        ]
+        result = revise(self.start, Action(version=1, kind="acceptAllAnswers"), "reviewer")
+        self.assertEqual(result["change"], "Accepted 2 answers")
+        self.assertEqual(result["questions"][0]["acceptedBy"], "reviewer")
+        self.assertEqual(result["questions"][1]["acceptedBy"], "reviewer")
+        self.assertNotIn("acceptedBy", result["questions"][2])
+        self.assertNotIn("acceptedBy", result["questions"][3])
+        self.assertEqual(result["questions"][4]["acceptedBy"], "earlier")
+        with self.assertRaises(ValueError):
+            revise(result, Action(version=2, kind="acceptAllAnswers"), "reviewer")
+
+    def test_confirm_all_confirms_only_unblocked_needs_review_items(self):
+        self.start["items"] = [
+            item("Needs review"),
+            item("Needs review"),
+            item("Excluded"),
+            dict(item("Unmentioned"), source=""),
+            dict(item("Assumed"), source=""),
+            item("Confirmed"),
+            item("Needs review"),
+        ]
+        self.start["questions"] = [dict(item=6, type="Missing", prompt="Still open?")]
+        proposals = {
+            0: CriterionDraft(text="Criterion 0"),
+            1: CriterionDraft(text="Criterion 1"),
+        }
+        result = revise(self.start, Action(version=1, kind="confirmAll"), "reviewer", proposals=proposals)
+        self.assertEqual(result["change"], "Confirmed 2 requirements")
+        self.assertEqual(result["items"][0]["status"], "Confirmed")
+        self.assertEqual(result["items"][0]["criterion"], {"status": "Proposed", "text": "Criterion 0"})
+        self.assertEqual(result["items"][1]["status"], "Confirmed")
+        self.assertEqual(result["items"][2]["status"], "Excluded")
+        self.assertEqual(result["items"][3]["status"], "Unmentioned")
+        self.assertEqual(result["items"][4]["status"], "Assumed")
+        self.assertEqual(result["items"][6]["status"], "Needs review")
+        with self.assertRaises(ValueError):
+            revise(result, Action(version=2, kind="confirmAll"), "reviewer", proposals={})

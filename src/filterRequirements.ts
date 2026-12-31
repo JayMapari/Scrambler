@@ -1,4 +1,4 @@
-import type { Item, Review, Status } from './model.ts'
+import { effectiveStatus, type Item, type Review, type Status } from './model.ts'
 
 export function filterRequirements(
   review: Review,
@@ -10,7 +10,8 @@ export function filterRequirements(
   return review.items
     .map((item, id) => ({ item, id }))
     .filter(({ item, id }) => {
-      if (status !== 'All' && item.status !== status) return false
+      const displayStatus = effectiveStatus(item)
+      if (status !== 'All' && displayStatus !== status) return false
       if (!normalizedQuery) return true
 
       const linkedQuestions = review.questions.filter(
@@ -20,6 +21,7 @@ export function filterRequirements(
         item.text,
         item.source,
         item.status,
+        displayStatus,
         item.category,
         item.criterion?.text ?? '',
         item.criterion?.status ?? '',

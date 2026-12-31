@@ -4,7 +4,7 @@ import { Cube } from './Cube'
 import { Chat, emptyChat } from './Chat'
 import { Workspace } from './Workspace'
 import { ProjectRow } from './ProjectRow'
-import { MissingBrief, projectApi, ProjectError, type Access, type Role, type Summary } from './projects'
+import { MissingBrief, projectApi, ProjectError, workspaceRoute, type Access, type Summary, type WorkspacePage } from './projects'
 import {
   AuthError,
   cognitoConfigured,
@@ -368,15 +368,16 @@ export function Account({ session, disconnect }: { session: Session; disconnect:
         <h2 className="text-xl">{session.user.name}</h2>
         <p className="muted mt-2">{session.user.email}</p>
       </>}
-      <p className="muted break-all my-4">Your account ID · {session.subject}</p>
       <a className="btn small primary" href="#projects"><FolderOpen size={16} /> My projects</a>
     </div>
   )
 }
 
-export function ServerProjects({ route, token, disconnect, empty }: {
+export function ServerProjects({ route, page = 'scope', token, userName, disconnect, empty }: {
   route: string
+  page?: WorkspacePage
   token: string
+  userName?: string
   disconnect: () => void
   empty?: React.ReactNode
 }) {
@@ -399,7 +400,7 @@ export function ServerProjects({ route, token, disconnect, empty }: {
     setError('')
     try {
       const value = await task(controller.signal)
-      if (controller.signal.aborted || location.hash !== route) return false
+      if (controller.signal.aborted || workspaceRoute(location.hash).route !== route) return false
       apply(value)
       return true
     } catch (e) {
@@ -410,8 +411,10 @@ export function ServerProjects({ route, token, disconnect, empty }: {
           setProject(undefined)
           setAccess(undefined)
         }
-        setError(e instanceof ProjectError ? e.message : new ProjectError(0).message)
-        if (!creating) window.scrollTo(0, 0)
+        setError(page === 'new-version' && e instanceof ProjectError && e.status === 502
+          ? 'The review was incomplete. Your previous version is unchanged. Retry or refine the update.'
+          : e instanceof ProjectError ? e.message : new ProjectError(0).message)
+        if (!creating && page !== 'new-version') window.scrollTo(0, 0)
       }
       return false
     } finally {
@@ -421,6 +424,9 @@ export function ServerProjects({ route, token, disconnect, empty }: {
       }
     }
   }
+
+  // A failed review should not leave an alert on the brief when the user goes back.
+  useEffect(() => setError(''), [page])
 
   // The parent keys this component by route, so results never cross project boundaries.
   useEffect(() => {
@@ -452,7 +458,7 @@ export function ServerProjects({ route, token, disconnect, empty }: {
               key={p.id}
               href={'#account/' + p.id}
               name={p.name}
-              version={p.version}
+              version={p.display_version ?? p.version}
               time={p.time}
               busy={busy}
               onDelete={() =>
@@ -469,19 +475,10 @@ export function ServerProjects({ route, token, disconnect, empty }: {
   return (
     <>
       {!project && <a href="#projects" className="link mb-6"><ArrowLeft size={16} /> My projects</a>}
-      {!creating && error && <p className="no-print panel mb-5" role="alert">{error}</p>}
+      {!creating && error && (!project || page !== 'new-version') &&
+        <p className="no-print panel mb-5" role="alert">{error}</p>}
       {project && access ? (
-        <>
-          <Sharing
-            access={access}
-            busy={busy}
-            projectName={project.name}
-            grant={(subject, role) =>
-              run((signal) => api.grant(id, subject, role, signal), setAccess)}
-            remove={() =>
-              run((signal) => api.remove(id, signal), () => { location.hash = 'projects' })}
-          />
-          <Workspace project={project} access={access} submit={(action) =>
+        <Workspace key={page} page={page} serverError={error} project={project} access={access} token={token} userName={userName} disconnect={disconnect} submit={(action) =>
             run((signal) => api.act(project.id, action, signal), setProject)}
             archivedBrief={(version) => run(
               (signal) => api.brief(id, version, access.actions.includes('archive'), signal),
@@ -493,110 +490,11 @@ export function ServerProjects({ route, token, disconnect, empty }: {
                 setTimeout(() => URL.revokeObjectURL(link.href), 30000)
               },
             )} />
-        </>
       ) : creating ? (
         <Chat draft={chat} update={setChat} error={error} busy={busy} server token={token} disconnect={disconnect}
           submit={(sourceOverride) => run((signal) => api.create(chat.name, sourceOverride ?? chat.source, signal),
             (created) => { location.hash = 'account/' + created.id })} />
       ) : busy && <p role="status">Loading…</p>}
     </>
-  )
-}
-
-function Sharing({ access, busy, projectName, grant, remove }: {
-  access: Access
-  busy: boolean
-  projectName: string
-  grant: (subject: string, role: Role | null) => Promise<boolean>
-  remove: () => Promise<boolean>
-}) {
-  const [subject, setSubject] = useState('')
-  const [role, setRole] = useState<Role>('viewer')
-  const [notice, setNotice] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  async function change(id: string, next: Role | null) {
-    setNotice('')
-    if (await grant(id, next)) {
-      setSubject('')
-      setNotice(next ? 'Access updated.' : 'Access removed.')
-    }
-  }
-  return (
-    <details className="panel no-print mb-6">
-      <summary>Project access · {access.role}</summary>
-      <p className="mt-3 break-all">Your account ID · {access.subject}</p>
-      {access.role === 'owner' && (
-        <>
-          <p className="muted mt-3">Members can read all versions and download briefs.
-            Verify the account ID before sharing. Use the same ID to change a role.</p>
-          <form className="grid gap-3 my-4" onSubmit={(event) => {
-            event.preventDefault()
-            void change(subject.trim(), role)
-          }}>
-            <label>Member account ID
-              <input required maxLength={128} value={subject} onChange={e => setSubject(e.target.value)} />
-            </label>
-            <label>Project role{' '}
-              <select value={role} onChange={e => setRole(e.target.value as Role)}>
-                <option value="viewer">Viewer · read only</option>
-                <option value="developer">Developer · propose criteria</option>
-                <option value="manager">Manager · edit, exclude, propose and archive</option>
-                <option value="client">Client · answer, confirm, approve and reject</option>
-              </select>
-            </label>
-            <p id="sharing-save-help" className="muted text-sm">Save access is unavailable when the account ID is empty or matches your own account ID.</p>
-            <button className="btn small" aria-describedby="sharing-save-help" disabled={busy || !subject.trim() || subject.trim() === access.subject}>
-              Save access
-            </button>
-          </form>
-          <ul className="sharing-members">
-            {access.members.map(member => (
-              <li key={member.subject} className="sharing-member">
-                <span className="break-all">{member.subject} · {member.role}</span>
-                <button className="link" aria-label={`Remove ${member.subject}`} disabled={busy} onClick={() => change(member.subject, null)}>
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p role="status">{notice}</p>
-          <div className="mt-5 pt-4 border-t border-[var(--line)]">
-            <p className="muted text-sm mb-3">
-              Deleting permanently removes this project and its database history for all members.
-            </p>
-            {confirmDelete ? (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="btn small danger"
-                  disabled={busy}
-                  aria-label={`Confirm delete ${projectName}`}
-                  onClick={() => void remove().finally(() => setConfirmDelete(false))}
-                >
-                  Delete project
-                </button>
-                <button
-                  type="button"
-                  className="btn small"
-                  disabled={busy}
-                  onClick={() => setConfirmDelete(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="btn small danger"
-                disabled={busy}
-                onClick={() => setConfirmDelete(true)}
-              >
-                Delete project
-              </button>
-            )}
-          </div>
-        </>
-      )}
-    </details>
   )
 }

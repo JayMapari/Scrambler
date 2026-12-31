@@ -7,16 +7,21 @@ from fastapi import HTTPException
 from pydantic import Field
 from sqlalchemy import Connection, Engine, delete, insert, or_, select
 
-from .database import access_log, members, projects
+from .database import access_log, members, projects, users
 from .schemas import NonBlank, StrictModel
 
 Role = Literal["client", "manager", "developer", "viewer"]
 ACTIONS = {
-    "owner": ("answer", "edit", "propose", "confirm", "exclude", "approve", "reject", "undo", "archive"),
+    "owner": ("answer", "edit", "propose", "confirm", "exclude", "approve", "reject", "undo", "archive",
+              "ask", "followUp", "acceptAnswer", "revise"),
     "client": ("answer", "confirm", "approve", "reject"),
-    "manager": ("edit", "propose", "exclude", "archive"),
-    "developer": ("propose",),
+    "manager": ("edit", "propose", "exclude", "archive", "ask", "followUp", "acceptAnswer", "revise"),
+    "developer": ("propose", "ask", "followUp", "acceptAnswer"),
     "viewer": (),
+}
+_ACTION_PERMISSIONS = {
+    "acceptAllAnswers": "acceptAnswer",
+    "confirmAll": "confirm",
 }
 
 
@@ -51,9 +56,20 @@ def require_access(db: Connection, project_id: str, actor: str, action: str | No
     ))
     if role not in ACTIONS:
         raise ProjectNotFound
-    if action and action not in ACTIONS[role]:
+    permission = _ACTION_PERMISSIONS.get(action, action) if action else None
+    if permission and permission not in ACTIONS[role]:
         raise HTTPException(403, "This project role cannot perform that action.")
     return role
+
+
+def resolve_names(db: Connection, subjects: set[str]) -> dict[str, str]:
+    ids = [subject for subject in subjects if subject]
+    if not ids:
+        return {}
+    return {
+        row.id: row.name
+        for row in db.execute(select(users.c.id, users.c.name).where(users.c.id.in_(ids)))
+    }
 
 
 def project_access(engine: Engine, project_id: str, actor: str, grant: Grant | None = None) -> dict:
@@ -75,10 +91,14 @@ def project_access(engine: Engine, project_id: str, actor: str, grant: Grant | N
                     project_id=project_id, actor=actor, previous_role=previous,
                     time=datetime.now(timezone.utc).isoformat(), **grant.model_dump(),
                 ))
+        owner_id = db.scalar(select(projects.c.owner).where(projects.c.id == project_id))
+        member_ids = list(db.scalars(select(members.c.subject).where(scope)))
         roster = []
         if role == "owner":
             rows = db.execute(select(members.c.subject, members.c.role)
                               .where(scope).order_by(members.c.subject))
             roster = [dict(row) for row in rows.mappings()]
+        names = resolve_names(db, {actor, *( [owner_id] if owner_id else [] ), *member_ids})
         return {"role": role, "subject": actor, "actions": ACTIONS[role], "members": roster,
+                "names": names,
                 "archiveEnabled": bool(os.getenv("SCRAMBLER_BUCKET", "").strip())}

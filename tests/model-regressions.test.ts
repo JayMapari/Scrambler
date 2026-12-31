@@ -4,16 +4,20 @@ import { ticketDraft, launchDraft } from './fixtures.ts'
 import { isDraft } from '../src/analysis.ts'
 import {
   brief,
+  buildVersionComparison,
   compareVersions,
   createProject,
   criterionDecision,
+  formatActor,
   groupProjects,
   hasOpenQuestion,
   highlightVagueTerms,
   historyStatus,
   isSecurityRisk,
   isYesNoQuestion,
+  projectVersions,
   respond,
+  versionNumberForIndex,
 } from '../src/model.ts'
 
 test('AT-03: keep the store request and the payment exclusion as exact excerpts', () => {
@@ -36,7 +40,7 @@ test('AT-03: keep the store request and the payment exclusion as exact excerpts'
   assert.ok(questions.length > 0 && questions.every((q) => q.item === 0))
   const sections = Object.fromEntries(brief(project, 0))
   assert.deepEqual(sections['Excluded from scope'], ['without online payments.'])
-  assert.deepEqual(sections['Needs review'], ['1. Build a store'])
+  assert.deepEqual(sections['Confirmed requirements'], ['Build a store'])
 })
 
 test('AT-03/05: excluded spans cannot anchor questions in a Gemini draft', () => {
@@ -215,13 +219,29 @@ test('brief numbers review sections and questions and omits extracted PDF text',
   ]
   const project = createProject('QuickCart', source, 'Jay', review)
   const sections = Object.fromEntries(brief(project, 0))
-  assert.deepEqual(sections['Needs review'], ['1. Modern UI'])
+  assert.deepEqual(sections['Confirmed requirements'], ['Modern UI'])
   assert.deepEqual(sections['Ambiguous'], ['1. Fast load'])
   assert.deepEqual(sections['Conflicting'], [`1. ${review.items[0].text}`, `2. ${review.items[1].text}`])
   assert.deepEqual(sections['Open questions'], ['1. Which date wins?', '2. How fast is fast?'])
   assert.deepEqual(sections['Clarifications'], ['1. Which theme?\nDark mode'])
   assert.deepEqual(sections['Source description'], ['Build an online store.', 'requirements_brief.pdf'])
   assert.ok(!sections['Source description'].join(' ').includes('Long extracted PDF body'))
+})
+
+test('a follow-up does not make every later question appear to change', () => {
+  const project = createProject('Shop', 'Launch in June.', 'Jay', {
+    items: [{ text: 'Launch in June.', source: 'Launch in June.', category: 'Constraint', status: 'Needs review' }],
+    questions: [
+      { item: 0, type: 'Missing', prompt: 'Is the deadline fixed?', followUp: 'Which day?' },
+      { item: 0, type: 'Missing', prompt: 'Which year?' },
+    ],
+  })
+  const next = structuredClone(project.history[0])
+  respond(next, 0, 'Yes')
+  project.history.push(next)
+  const questions = compareVersions(project, 0, 1).filter(change => change.kind === 'Question')
+  assert.deepEqual(questions.map(q => q.label), ['Question 1', 'Question 2 added'])
+  assert.equal(questions[1].after, 'Which day?')
 })
 
 test('SRS helpers compute history status, criterion attribution, version diffs, and vague terms', () => {
@@ -337,4 +357,123 @@ test('resolving ambiguity first keeps an outstanding conflict visible', () => {
   assert.equal(review.items[1].status, 'Conflicting')
   respond(review, 0, 'Move launch to May 10')
   assert.equal(review.items[1].status, 'Needs review')
+})
+
+test('buildVersionComparison captures agents, validation verdicts, reopened acceptance, and client updates', () => {
+  const project = createProject('Shop', 'The site must load fast.', 'Jay', {
+    items: [
+      {
+        text: 'The site must load fast.',
+        source: 'The site must load fast.',
+        category: 'Non-functional',
+        status: 'Ambiguous',
+      },
+    ],
+    questions: [
+      { item: 0, type: 'Ambiguous', prompt: 'How fast should pages load?' },
+      { item: 0, type: 'Missing', prompt: 'Who maintains the site?' },
+    ],
+  })
+
+  const v2 = structuredClone(project.history[0])
+  respond(v2, 0, 'Fast enough', 'Sam', 2)
+  v2.questions[0].acceptedBy = 'Jay'
+  v2.questions[0].acceptedVersion = 2
+  project.history.push({ ...v2, actor: 'Sam', time: '2026-12-30T10:00:00Z', change: 'Answered: How fast should pages load?', before: 'Open', after: 'Fast enough' })
+
+  const v3 = structuredClone(project.history[1])
+  delete v3.questions[0].acceptedBy
+  delete v3.questions[0].acceptedVersion
+  v3.questions[0].assessment = { result: 'Ambiguous', reason: 'Fast enough has no measurable target.', version: 3 }
+  v3.updates = [{ version: 3, text: 'Support French.' }]
+  v3.items.push({
+    text: 'Support French.',
+    source: 'Support French.',
+    category: 'Functional',
+    status: 'Needs review',
+  })
+  v3.questions.push({
+    item: 1,
+    type: 'Missing',
+    prompt: 'Which screens must support French?',
+    askedVersion: 3,
+    generated: true,
+  })
+  project.history.push({
+    ...v3,
+    actor: 'Jay',
+    time: '2026-12-30T10:05:00Z',
+    change: 'Requirements reviewed',
+    before: 'Version 2',
+    after: '1 requirement added · 1 answer checked · 1 flagged · 2 open questions',
+  })
+
+  const v1ToV3 = buildVersionComparison(project, 0, 2)
+  assert.equal(v1ToV3.summary.answeredChanges, 1)
+  assert.equal(v1ToV3.summary.addedQuestions, 1)
+  assert.equal(v1ToV3.summary.invalidAnswers, 1)
+  assert.equal(v1ToV3.summary.validAnswers, 0)
+  assert.equal(v1ToV3.summary.unchangedQuestions, 1)
+  assert.equal(v1ToV3.summary.requirementsChanged, 2)
+  assert.equal(v1ToV3.summary.updatesChanged, 1)
+
+  const q1 = v1ToV3.questions.find(q => q.prompt === 'How fast should pages load?')!
+  assert.equal(q1.change, 'answered')
+  assert.equal(q1.askedBy, 'AI analysis')
+  assert.equal(q1.after?.answeredBy, 'Sam')
+  assert.equal(q1.validation, 'invalid')
+  assert.equal(q1.after?.assessment?.reason, 'Fast enough has no measurable target.')
+
+  const qAdded = v1ToV3.questions.find(q => q.prompt === 'Which screens must support French?')!
+  assert.equal(qAdded.change, 'added')
+  assert.equal(qAdded.askedBy, 'AI review agent')
+  assert.equal(qAdded.validation, 'unanswered')
+
+  const v2ToV3 = buildVersionComparison(project, 1, 2)
+  const reopened = v2ToV3.questions.find(q => q.prompt === 'How fast should pages load?')!
+  assert.equal(reopened.change, 'reopened')
+  assert.equal(reopened.before?.acceptedBy, 'Jay')
+  assert.equal(reopened.after?.acceptedBy, undefined)
+
+  const v1ToV2 = buildVersionComparison(project, 0, 1)
+  const pendingCheck = v1ToV2.questions.find(q => q.prompt === 'How fast should pages load?')!
+  assert.equal(pendingCheck.validation, 'pending-ai')
+  assert.equal(v1ToV2.summary.pendingAiAnswers, 1)
+  assert.equal(v1ToV2.updates.length, 0)
+})
+
+test('projectVersions groups action revisions inside their parent major version', () => {
+  const project = createProject('Bank', 'Users can sign in.', 'Jay', {
+    items: [{ text: 'Users can sign in.', source: 'Users can sign in.', category: 'Functional', status: 'Needs review' }],
+    questions: [{ item: 0, type: 'Missing', prompt: 'Need MFA?' }],
+  })
+  const base = project.history[0]
+  project.history.push(
+    { ...structuredClone(base), change: 'Requirements reviewed', before: 'Version 1', after: '1 answer recorded' },
+    { ...structuredClone(base), change: 'Accepted answer: Need MFA?', before: 'Yes', after: 'Accepted' },
+    { ...structuredClone(base), change: 'Updated requirement 1', before: 'Needs review', after: 'Confirmed' },
+    { ...structuredClone(base), change: 'Requirements reviewed', before: 'Version 3', after: '1 requirement added' },
+    { ...structuredClone(base), change: 'Accepted answer: Follow-up', before: 'Ok', after: 'Accepted' },
+  )
+  const groups = projectVersions(project.history)
+  assert.equal(groups.length, 3)
+  assert.deepEqual(groups.map(g => [g.number, g.startIndex, g.latestIndex, g.actionsCount]), [
+    [1, 0, 0, 0],
+    [2, 1, 3, 2],
+    [3, 4, 5, 1],
+  ])
+  assert.equal(versionNumberForIndex(project.history, 0), 1)
+  assert.equal(versionNumberForIndex(project.history, 2), 2)
+  assert.equal(versionNumberForIndex(project.history, 3), 2)
+  assert.equal(versionNumberForIndex(project.history, 5), 3)
+})
+
+test('formatActor resolves mapped names, falls back for raw UUIDs, and preserves plain names', () => {
+  const uuid = '4917a8ac-b3c7-4649-ada5-a775d5851e11'
+  assert.equal(formatActor(uuid, { [uuid]: 'Jay' }), 'Jay')
+  assert.equal(formatActor(uuid, undefined, uuid, 'Jay'), 'Jay')
+  assert.equal(formatActor(uuid), 'Team member')
+  assert.equal(formatActor('AI review agent'), 'AI review agent')
+  assert.equal(formatActor('Example client'), 'Example client')
+  assert.equal(formatActor(undefined), '')
 })

@@ -7,11 +7,12 @@ import '@fontsource-variable/space-grotesk/index.css'
 import './style.css'
 import { Header, Landing } from './Landing'
 import { Chat, emptyChat } from './Chat'
-import { createProject, example, exampleReview, groupProjects, type Project } from './model'
+import { createProject, example, exampleReview, groupProjects, projectVersions, type Project } from './model'
 import { draftError, requestAnalysis, SignInRequired } from './analysis'
 import { Workspace } from './Workspace'
 import { Account, Login, ServerProjects } from './Account'
 import { ProjectRow } from './ProjectRow'
+import { workspaceRoute } from './projects'
 import {
   clearLocalSession, cognitoConfigured, completeSignIn, fetchAuthConfig, loadLocalSession,
   restoreLocalSession, type AuthConfig, type Session,
@@ -95,7 +96,8 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
   loginError: string
   onAuthenticated: (session: Session) => void
 }) {
-  const [route, setRoute] = useState(location.hash)
+  const [hash, setRoute] = useState(location.hash)
+  const { route, page } = workspaceRoute(hash)
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>()
   const [authAttempt, setAuthAttempt] = useState(0)
   const accounts = projectsMode || cognitoConfigured || authConfig?.local || Boolean(session)
@@ -222,6 +224,7 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
   const guide = ['#how-it-works', '#features', '#faq'].includes(route)
   const creating = !account && !guide && !current && !listing && !route.startsWith('#project/')
   const authenticating = account && !session
+  const chatPage = creating || (page === 'new-version' && !authenticating && !!(current || account))
   const emptyLibrary = !groups.length && (
     <div className="panel library-empty">
       <FolderOpen size={32} />
@@ -233,7 +236,7 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
     </div>
   )
   return (
-    <div className={'app min-h-screen' + (creating || authenticating ? ' chat-shell' : '')}>
+    <div className={'app min-h-screen' + (chatPage || authenticating ? ' chat-shell' : '')}>
       <Header
         onHome={resetHome}
         authHref={accounts ? (session ? '#account' : '#login') : undefined}
@@ -241,7 +244,7 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
         signedIn={Boolean(session)}
       />
       {guide ? <Landing onExample={() => (location.hash = 'example')} /> : (
-      <main className={creating ? 'wrap chat-page' : authenticating ? 'wrap auth-page' : 'wrap pb-20 pt-10'}>
+      <main className={chatPage ? 'wrap chat-page' : authenticating ? 'wrap auth-page' : 'wrap pb-20 pt-10'}>
         {!account && warning && (
           <p role="alert">
             Browser storage unavailable. Changes are only in memory. Export your brief before
@@ -251,7 +254,7 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
         {account ? (
           session && authRoute ? <p role="status">Signing in…</p> :
           session && route.startsWith('#account/') && route !== '#account/' ?
-            <ServerProjects key={route} route={route} token={session.token} disconnect={disconnect} /> :
+            <ServerProjects key={route} route={route} page={page} token={session.token} userName={session.user?.name} disconnect={disconnect} /> :
           session ? <Account session={session} disconnect={disconnect} /> : (
             <Login
               error={loginError}
@@ -266,7 +269,8 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
           )
         ) : current ? (
           <Workspace
-            key={current.id}
+            key={hash}
+            page={page}
             project={current}
             save={save}
             versions={currentGroup?.projects}
@@ -296,15 +300,16 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
               selectedGroup.projects.map((p, index) => {
                 const versionNumber = selectedGroup.projects.length - index
                 const savedAt = new Date(p.history.at(-1)!.time).toLocaleString()
+                const count = projectVersions(p.history).length
                 return (
                   <ProjectRow
                     key={p.id}
                     href={'#project/' + p.id}
                     name={`Version ${versionNumber}`}
-                    version={p.history.length}
+                    version={count}
                     time={p.history.at(-1)!.time}
                     subtitle={
-                      `${p.history.length} ${p.history.length === 1 ? 'revision' : 'revisions'} · ${savedAt}`
+                      `${count} ${count === 1 ? 'version' : 'versions'} · ${savedAt}`
                     }
                     onDelete={() => remove(p.id)}
                   />
@@ -336,7 +341,7 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
               </div>
             </div>
             {session ? (
-              <ServerProjects key={route} route={route} token={session.token}
+              <ServerProjects key={route} route={route} token={session.token} userName={session.user?.name}
                 disconnect={disconnect} empty={emptyLibrary} />
             ) : (
               <p className="muted mb-6">
@@ -355,7 +360,7 @@ function ProjectApp({ session, storageKey, disconnect, loginError, onAuthenticat
                   key={group.key}
                   href={href}
                   name={group.name}
-                  version={latest.history.length}
+                  version={projectVersions(latest.history).length}
                   time={latest.history.at(-1)!.time}
                   subtitle={null}
                   onDelete={() => removeMany(new Set(group.projects.map((item) => item.id)))}

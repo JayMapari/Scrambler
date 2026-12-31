@@ -1,11 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import { Cube } from './Cube'
-import { ArrowRight, ArrowUp, Check, CirclePlay, CornerDownLeft, Lightbulb, LockKeyhole, Pencil, Sparkles } from './icons'
+import { ArrowLeft, ArrowRight, ArrowUp, Check, CirclePlay, CornerDownLeft, Lightbulb, LockKeyhole, Pencil, Sparkles } from './icons'
 import { example } from './model'
 import { SignInRequired } from './analysis'
 import { AttachmentControl, AttachmentPreviews } from './AttachmentTray'
 import { extractAttachment, validateAttachments } from './attachments'
+import type { ReviewMode } from './projects'
 import './chat.css'
+
+const revisionModeOptions: { value: ReviewMode; label: string; placeholder: string; hint: string; cta: string }[] = [
+  {
+    value: 'both',
+    label: 'Both',
+    placeholder: 'Paste answers, new requirements, or attach files…',
+    hint: 'Handles both question answers and new requirements.',
+    cta: 'Analyze new version',
+  },
+  {
+    value: 'answers',
+    label: 'Question answers',
+    placeholder: 'Paste the client’s answers to past questions…',
+    hint: 'Matches answers to open questions and validates them. No new requirements added.',
+    cta: 'Check answers',
+  },
+  {
+    value: 'requirements',
+    label: 'New requirements',
+    placeholder: 'Describe the new or changed requirements…',
+    hint: 'Adds new requirements and checks conflicts without answering open questions.',
+    cta: 'Analyze requirements',
+  },
+]
 
 const prompts = [
   { field: 'name', title: 'Project name', placeholder: 'Type your project name…', limit: 80 },
@@ -19,16 +44,17 @@ type ChatDraft = typeof emptyChat
 type Props = {
   draft: ChatDraft
   update: (draft: ChatDraft) => void
-  submit: (source?: string) => void
+  submit: (source?: string, mode?: ReviewMode) => void
   busy: boolean
   error: string
   server?: boolean
   requiresLogin?: boolean
   token?: string
   disconnect?: () => void
+  revision?: { version: number; answers: number; back: string }
 }
 
-export function Chat({ draft, update, submit, busy: analyzing, error, server, requiresLogin, token, disconnect }: Props) {
+export function Chat({ draft, update, submit, busy: analyzing, error, server, requiresLogin, token, disconnect, revision }: Props) {
   const { step, name, actor, files } = draft
   const [fileError, setFileError] = useState('')
   const [progress, setProgress] = useState('')
@@ -37,6 +63,8 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
   const extractedCache = useRef(new WeakMap<File, string>())
   const busy = analyzing || !!progress
   const [edit, setEdit] = useState<{ index: number; value: string }>()
+  const [reviewMode, setReviewMode] = useState<ReviewMode>('both')
+  const modeMeta = revisionModeOptions.find(option => option.value === reviewMode)!
   const composer = useRef<HTMLFormElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const field = prompts[edit?.index ?? step]
@@ -44,13 +72,16 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
   const last = field.field === 'source'
   const hasFiles = last && files.length > 0
   const overLimit = last && value.length > field.limit
-  const blocked = busy || (!hasFiles && (!value.trim() || overLimit)) || (last && requiresLogin)
-  const action = edit ? 'Save edit' : last ? (server ? 'Analyze and save' : 'Analyze project')
+  const recheck = !!revision?.answers && !value.trim() && !hasFiles
+  const blocked = busy || overLimit || (!hasFiles && !value.trim() && !recheck) || (last && requiresLogin)
+  const action = revision ? (recheck ? 'Recheck answers' : modeMeta.cta) : edit ? 'Save edit' : last ? (server ? 'Analyze and save' : 'Analyze project')
     : 'Send ' + field.title.toLowerCase()
   const questions = [
     'Hi! What’s the name of your project?',
     server ? 'What should I call you in this chat?' : 'Great! What’s your name?',
-    `Thanks, ${actor}! What should ${name} do? Include any features, deadlines or constraints you have in mind.`,
+    revision ? `What are you adding for ${name} — answers to past questions, new requirements, or both? Choose below, then paste your message or attach files.` +
+      (revision.answers ? ` I’ll also recheck ${revision.answers} previous ${revision.answers === 1 ? 'answer' : 'answers'} for gaps and conflicts.` : '') :
+      `Thanks, ${actor}! What should ${name} do? Include any features, deadlines or constraints you have in mind.`,
   ]
 
   useEffect(() => {
@@ -108,7 +139,7 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
       }
       active.current = null
       setProgress('')
-      submit(combined)
+      submit(combined, revision ? reviewMode : undefined)
     } catch (reason) {
       if (controller.signal.aborted) return
       if (token && reason instanceof SignInRequired) disconnect?.()
@@ -134,7 +165,7 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
     } else if (hasFiles) {
       void readAndAnalyze()
     } else if (last) {
-      submit()
+      submit(undefined, revision ? reviewMode : undefined)
     } else {
       update({ ...draft, [field.field]: value.trim(), step: step + 1 })
     }
@@ -142,22 +173,31 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
 
   return (
     <section className={'intake' + (step ? ' in-progress' : '')} aria-labelledby="chat-title">
+      {revision && !busy && <a className="link mb-5" href={revision.back}><ArrowLeft size={16} /> Back to brief</a>}
       <div className="intake-intro">
         <Cube />
-        <h1 id="chat-title">Let’s start <span>your project</span></h1>
+        <h1 id="chat-title">{revision ? `Create version ${revision.version + 1}` : <>Let’s start <span>your project</span></>}</h1>
         {!step && <p>Turn notes, screenshots and PDFs into a project brief.</p>}
       </div>
       <div className="chat-desk">
-        <ol className="chat-progress" aria-label="Project setup">
+        {revision ? (
+          <ol className="chat-progress" aria-label="Version review">
+            <li className="complete"><span><Check size={15} /></span>Version {revision.version}</li>
+            <li className={analyzing ? 'complete' : ''} aria-current={analyzing ? undefined : 'step'}>
+              <span>{analyzing ? <Check size={15} /> : 2}</span>Update
+            </li>
+            <li aria-current={analyzing ? 'step' : undefined}><span>3</span>Analysis</li>
+          </ol>
+        ) : <ol className="chat-progress" aria-label="Project setup">
           {prompts.map(({ title }, index) => (
             <li key={title} className={index < step ? 'complete' : ''} aria-current={index === step ? 'step' : undefined}>
               <span>{index < step ? <Check aria-hidden="true" size={15} /> : index + 1}</span>
               {title}
             </li>
           ))}
-        </ol>
+        </ol>}
         <div className="chat-thread" role="log" aria-label="Project conversation">
-          {prompts.slice(0, step + 1).map(({ field, title }, index) => (
+          {prompts.slice(0, step + 1).map(({ field, title }, index) => revision && index < step ? null : (
             <div className="chat-turn" key={field}>
               <div className="assistant-message">
                 <span className="assistant-avatar"><Sparkles aria-hidden="true" size={20} /></span>
@@ -212,11 +252,26 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
           </p>}
           {analyzing && (
             <p role="status" className="chat-busy analyzing-status">
-              <span className="analyzing-text">Analyzing your requirements</span>
+              <span className="analyzing-text">{revision ? 'Analyzing changes and checking prior answers' : 'Analyzing your requirements'}</span>
               <span className="analyzing-dots">
                 <span>.</span><span>.</span><span>.</span>
               </span>
             </p>
+          )}
+          {revision && last && (
+            <div className="revision-modes" role="group" aria-label="Update type">
+              {revisionModeOptions.map(option => (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={reviewMode === option.value}
+                  onClick={() => setReviewMode(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
           )}
           <form className={'chat-compose' + (last ? ' multiline' : '')} ref={composer} aria-busy={busy}
             onSubmit={event => { event.preventDefault(); send() }}>
@@ -227,8 +282,9 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
                     setFileError('')
                     update({ ...draft, files: files.filter((_, i) => i !== index) })
                   }} />
-                <textarea ref={textareaRef} aria-label="Project description" value={value} required={!hasFiles} rows={3}
-                  maxLength={overLimit ? undefined : field.limit} placeholder={field.placeholder} disabled={busy}
+                <textarea ref={textareaRef} aria-label={revision ? 'New client requirements' : 'Project description'} value={value}
+                  required={!hasFiles && !recheck} rows={3}
+                  maxLength={overLimit ? undefined : field.limit} placeholder={revision ? modeMeta.placeholder : field.placeholder} disabled={busy}
                   onPaste={event => {
                     if (!event.clipboardData.files.length) return
                     event.preventDefault()
@@ -244,7 +300,7 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
                 <div className="chat-compose-footer">
                   <AttachmentControl disabled={busy} onAdd={addFiles} />
                   {!busy && (
-                    <button className={'chat-send' + (hasFiles ? ' read-files' : '')} aria-label={action} title={action} disabled={blocked}>
+                    <button className={'chat-send' + (hasFiles || revision ? ' read-files' : '')} aria-label={action} title={action} disabled={blocked}>
                       <span>{action}</span>
                       <ArrowUp aria-hidden="true" size={22} />
                     </button>
@@ -266,7 +322,7 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
             )}
           </form>
           <div className="compose-tools">
-            {last && !value && !hasFiles ? (
+            {revision ? <span>{recheck ? 'Leave blank to review existing answers.' : modeMeta.hint}</span> : last && !value && !hasFiles ? (
               <button type="button" onClick={() => {
                 change(example.source)
                 composer.current?.querySelector('textarea')?.focus()
@@ -280,11 +336,11 @@ export function Chat({ draft, update, submit, busy: analyzing, error, server, re
         </div>
       </div>
       <div className="chat-info">
-        <span><LockKeyhole size={14} /> {server ? 'Decisions use your account ID.' : 'Projects are saved in this browser.'}</span>
-        {step === 2 && <span>{hasFiles
+        <span><LockKeyhole size={14} /> {server ? 'Decisions are saved to your account.' : 'Projects are saved in this browser.'}</span>
+        {revision ? <span>Gemini reviews the requirements, answers and files. Earlier versions stay unchanged.</span> : step === 2 && <span>{hasFiles
           ? 'Attachments are read and analyzed with Gemini. Scrambler saves only the extracted text.'
           : 'Gemini analyzes your requirements. Use sample data.'}</span>}
-        {!server && import.meta.env.MODE === 'projects' &&
+        {!revision && !server && import.meta.env.MODE === 'projects' &&
           <a href={requiresLogin ? '#login' : '#account/new'} className="link">{requiresLogin ? 'Sign in for server projects' : 'Use server projects instead'} <ArrowRight size={14} /></a>}
       </div>
     </section>

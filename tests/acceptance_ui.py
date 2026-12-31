@@ -296,18 +296,21 @@ class Acceptance(unittest.TestCase):
                               dict(item=1, type="Ambiguous", prompt="How fast?")])
         self.counts(2, 1, 0)
 
-        requested = self.group("Requested")
-        expect(requested.get_by_role("article", name=GUEST)).to_contain_text("Client statement")
-        expect(requested).not_to_contain_text("online payments")
+        confirmed = self.group("Confirmed")
+        expect(confirmed.get_by_role("article", name=GUEST)).to_contain_text("Client statement")
+        expect(confirmed.get_by_role("article", name=GUEST)).to_contain_text("Criterion pending")
+        expect(confirmed).not_to_contain_text("online payments")
         expect(self.group("Excluded")).to_contain_text("No online payments.")
         for feature in ("Product reviews", "Wishlists"):
             card = self.group("Unmentioned").get_by_role("article", name=feature)
             expect(card).to_contain_text("Suggestion")
             expect(card).not_to_contain_text("Confirmed")
-            expect(requested).not_to_contain_text(feature)
+            expect(confirmed).not_to_contain_text(feature)
 
-        self.click("Confirm", requested.get_by_role("article", name=GUEST))
+        self.click("Confirm", confirmed.get_by_role("article", name=GUEST))
         self.counts(2, 1, 1)
+        expect(self.group("Confirmed").get_by_role("article", name=GUEST)).to_be_visible()
+        expect(self.group("Confirmed").get_by_role("article", name=GUEST)).not_to_contain_text("Criterion pending")
         self.click("1 Potential conflicts")
         conflict = self.page.get_by_role("article", name=re.compile("after launch"))
         expect(conflict).to_be_focused()
@@ -322,7 +325,7 @@ class Acceptance(unittest.TestCase):
         expect(vague).to_be_focused()
         expect(vague.locator("blockquote")).to_have_text("The store must load fast.")
         self.click("Brief")
-        expect(self.group("Confirmed requirements").locator("p")).to_have_text([GUEST])
+        expect(self.group("Confirmed requirements").locator("p")).to_have_text([GUEST, launch, photos])
         expect(self.group("Unmentioned suggestions").locator("p")).to_have_text(["Product reviews", "Wishlists"])
         expect(self.group("Excluded from scope").locator("p")).to_have_text(["No online payments."])
         expect(self.page.get_by_text("Approved acceptance criteria", exact=True)).to_have_count(0)
@@ -412,7 +415,8 @@ class Acceptance(unittest.TestCase):
         self.page.get_by_text("Source text", exact=True).click()
         expect(self.page.locator("blockquote")).to_have_text(source)
         self.click("History")
-        edit = self.page.get_by_role("article").filter(has_text="View brief v4")
+        self.page.get_by_text("Show 3 edits in Version 1", exact=True).click()
+        edit = self.page.locator(".history-subentry").filter(has_text="Edit 3")
         expect(edit).to_contain_text("Before ·")
         expect(edit).to_contain_text("Needs review · Users can print tickets.")
         expect(edit.locator(".qa-question").nth(0)).to_have_text("Is there a fixed launch deadline?")
@@ -421,7 +425,7 @@ class Acceptance(unittest.TestCase):
         expect(edit.locator(".qa-answer").nth(1)).to_have_text("May 5 for printing.")
         expect(edit).to_contain_text("After · Needs review · " + after)
         expect(edit).to_contain_text(re.compile(r"Sample reviewer · .*\d+:\d+"))
-        self.click("View brief v3")
+        self.click("View brief", self.page.locator(".history-subentry").filter(has_text="Edit 2"))
         brief = self.page.get_by_role("article")
         expect(brief).to_contain_text("Users can print tickets.")
         expect(brief.locator(".qa-question").nth(0)).to_have_text("Is there a fixed launch deadline?")
@@ -466,7 +470,8 @@ class Acceptance(unittest.TestCase):
         manager_card.get_by_role("textbox").fill("Finance managers")
         self.click("Save answer", manager_card)
         self.click("History")
-        entry = self.page.get_by_role("article").filter(has_text="View brief v4")
+        self.page.get_by_text("Show 3 edits in Version 1", exact=True).click()
+        entry = self.page.locator(".history-subentry").filter(has_text="Edit 3")
         expect(entry).to_contain_text("Requirement 2")
         expect(entry).to_contain_text("Before · " + second)
         expect(entry).to_contain_text("After ·")
@@ -500,7 +505,7 @@ class Acceptance(unittest.TestCase):
         answer_card.get_by_role("textbox").fill("Move launch to May 9.")
         self.click("Save answer", answer_card)
         self.click("Risks")
-        details = self.page.locator("details").filter(has=self.page.get_by_text("Resolved questions · 1", exact=True))
+        details = self.page.locator("details").filter(has=self.page.get_by_text("Answered questions · 1", exact=True))
         expect(details).to_be_visible()
         self.assertFalse(details.evaluate("el => el.open"))
         details.locator("summary").click()
@@ -530,12 +535,13 @@ class Acceptance(unittest.TestCase):
         self.counts(0, 0, 0)
         self.page.reload()
         self.click("History")
-        for version, old, new in [
-            (3, "Proposed · " + DRAFT, "Rejected · " + DRAFT),
-            (4, "Rejected · " + DRAFT, "Proposed · " + REVISION),
-            (5, "Proposed · " + REVISION, "Approved · " + REVISION),
+        self.page.get_by_text("Show 4 edits in Version 1", exact=True).click()
+        for edit_no, old, new in [
+            (2, "Proposed · " + DRAFT, "Rejected · " + DRAFT),
+            (3, "Rejected · " + DRAFT, "Proposed · " + REVISION),
+            (4, "Proposed · " + REVISION, "Approved · " + REVISION),
         ]:
-            entry = self.page.get_by_role("article").filter(has_text=f"View brief v{version}")
+            entry = self.page.locator(".history-subentry").filter(has_text=f"Edit {edit_no}")
             expect(entry).to_contain_text("Before · " + old)
             expect(entry).to_contain_text("After · " + new)
             expect(entry).to_contain_text(re.compile(r"Sample reviewer · .*\d+:\d+"))
@@ -545,7 +551,8 @@ class Acceptance(unittest.TestCase):
         self.click("Save for review")
         self.click("Brief")
         expect(self.page.get_by_role("article")).not_to_contain_text(REVISION)
-        self.page.get_by_label("Brief version").select_option(label="Version 5")
+        self.click("All edits · 6")
+        self.page.get_by_label("Brief version").select_option("4")
         expect(self.page.get_by_role("article")).to_contain_text("Approved acceptance criteria")
         expect(self.page.get_by_role("article")).to_contain_text(REVISION)
 
@@ -571,11 +578,12 @@ class Acceptance(unittest.TestCase):
         self.page.get_by_role("link", name=re.compile("Sample shop")).click()
         self.click("Brief")
         expect(self.page.get_by_role("article")).to_contain_text(replacement)
+        self.click("All edits · 4")
         for version, section, absent in [
             (3, "Approved acceptance criteria", "Proposed criteria"),
             (2, "Proposed criteria", "Approved acceptance criteria"),
         ]:
-            self.page.get_by_label("Brief version").select_option(label=f"Version {version}")
+            self.page.get_by_label("Brief version").select_option(str(version - 1))
             title = f"Sample shop · Project brief v{version}"
             expect(self.page.get_by_role("heading", name=title)).to_be_visible()
             with self.page.expect_download() as download:
@@ -593,12 +601,93 @@ class Acceptance(unittest.TestCase):
                     self.assertNotIn("Ticket office", body)
                     self.assertNotIn("Users can print tickets.", body)
                     self.assertIn(f"Project brief v{version}", body)
-                    self.assertIn(f"Confirmed requirements {GUEST} {section} {DRAFT}", body)
+                    self.assertIn(f"Confirmed requirements {GUEST} Launch May 1. {section} {DRAFT}", body)
                     self.assertNotIn(absent, body)
                     self.assertNotIn(replacement, body)
                     self.assertIn("Ambiguous 1. The site must load fast.", body)
                     self.assertIn("Open questions 1. What response time is fast?", body)
                     self.assertNotIn("Pending approvals", body)
+
+    def test_developer_handoff_multiple_rounds_and_pdf(self):
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(ORIGIN + "/#example")
+        self.click("Questions")
+        first = page.locator("#question-0")
+        first.get_by_role("textbox").fill("Ship as soon as possible.")
+        self.click("Save answer", first)
+        self.click("Ask follow-up", first)
+        first.get_by_role("button", name=re.compile("Use suggestion")).click()
+        expect(first.get_by_label("Follow-up question")).to_have_value(re.compile("measurable"))
+        first.get_by_label("Follow-up question").fill("What date replaces the deadline?")
+        self.click("Post question", first)
+        second = page.locator("#question-3")
+        expect(second).to_be_focused()
+        expect(second).to_contain_text("Follow-up to Q1")
+        expect(second).to_contain_text("Ship as soon as possible.")
+        second.get_by_role("textbox").fill("Launch on May 12.")
+        self.click("Save answer", second)
+        self.click("Accept answer", second)
+        expect(second).to_contain_text("Accepted by Example client in v1")
+        self.click("Developer handoff")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.click("All edits · 5")
+        for v in (5, 4, 2, 1):
+            page.get_by_label("Brief version").select_option(str(v - 1))
+            with page.expect_download(timeout=25000) as saved:
+                self.click("Download PDF")
+            self.assertTrue(saved.value.suggested_filename.endswith(f"Developer handoff v{v}.pdf"))
+            pdf = PdfReader(saved.value.path())
+            body = " ".join(" ".join(sheet.extract_text() for sheet in pdf.pages).split())
+            self.assertIn(f"Developer handoff v{v}", body)
+            self.assertEqual("Launch on May 12." in body, v >= 4)
+            self.assertEqual("Accepted by Example client in v5" in body, v == 5)
+            self.assertEqual("Ship as soon as possible." in body, v >= 2)
+            self.assertEqual("Follow-up to Q1" in body, v >= 3)
+            self.assertNotIn("Source description", body)
+        self.click("Full brief")
+        with page.expect_download(timeout=25000) as saved:
+            self.click("Download PDF")
+        body = " ".join(sheet.extract_text() for sheet in PdfReader(saved.value.path()).pages)
+        self.assertIn("Source description", body)
+        self.assertNotIn("Launch on May 12.", body)
+
+    def test_review_reopens_both_sides_and_suggestions_require_posting(self):
+        page = self.page
+        page.goto(ORIGIN + "/#example")
+        self.click("Questions")
+        first = page.locator("#question-0")
+        first.get_by_role("textbox").fill("We will use placeholders.")
+        self.click("Save answer", first)
+        self.click("Accept answer", first)
+        self.click("Ask follow-up", first)
+        prompts = []
+
+        def draft(route):
+            prompts.append(route.request.post_data_json["source"])
+            route.fulfill(json={"text": "When must the final photos replace placeholders?"})
+
+        page.route("**/api/v1/analysis/follow-up", draft)
+        self.click("Suggest with Gemini", first)
+        field = first.get_by_label("Follow-up question")
+        expect(field).to_have_value("When must the final photos replace placeholders?")
+        self.assertIn("We will use placeholders.", prompts[0])
+        self.assertNotIn("Example client", prompts[0])
+        self.counts(2, 0, 0)
+        field.fill("When will the photos be ready?")
+        self.click("Post question", first)
+        self.counts(3, 1, 0)
+        second = page.locator("#question-3")
+        expect(second.locator("blockquote")).to_have_count(2)
+        second.get_by_role("textbox").fill("May 8")
+        self.click("Save answer", second)
+        self.click("Ask follow-up", second)
+        second.get_by_label("Follow-up question").fill("Who will upload the photos?")
+        self.click("Post question", second)
+        expect(page.locator("#question-4")).to_contain_text("Follow-up to Q4")
+        self.click("Undo last change")
+        expect(page.locator("#question-4")).to_have_count(0)
+        self.counts(2, 0, 0)
 
     def test_multiline_print_layout(self):
         """AT-10. Preserve line breaks and use printable margins on every sheet."""
@@ -652,8 +741,8 @@ class Acceptance(unittest.TestCase):
         expect(suggestion).to_contain_text("Unmentioned")
         self.counts(0, 0, 0)
         self.click("Brief")
+        expect(self.group("Confirmed requirements").locator("p")).to_have_text([source])
         expect(self.group("Unmentioned suggestions").locator("p")).to_have_text([idea])
-        expect(self.page.get_by_text("Confirmed requirements", exact=True)).to_have_count(0)
 
     def test_invalid_draft(self):
         """AT-11 client guard. The provider path is intercepted before reaching Vite."""
@@ -688,7 +777,7 @@ class Acceptance(unittest.TestCase):
         expect(self.page.get_by_role("alert")).to_contain_text("Nothing was saved")
         self.page.reload()
         self.counts(0, 0, 0)
-        expect(self.page.get_by_text("Version 2", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Version 1", exact=False)).to_be_visible()
         self.criterion_response = {"text": "Print a ticket and verify its number."}
         self.click("Confirm")
         self.click("1 Pending approvals")
@@ -776,7 +865,7 @@ class Acceptance(unittest.TestCase):
         self.click("Save for review")
 
         expect(undo).to_be_enabled()
-        expect(self.page.get_by_text("Version 2", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Version 1", exact=False)).to_be_visible()
         self.click("Clear filters")
         expect(self.page.get_by_role("article", name="We need a modern online store with a product catalog.", exact=True)).to_be_visible()
         expect(self.page.get_by_role("article", name="Product reviews", exact=True)).to_be_visible()
@@ -784,21 +873,23 @@ class Acceptance(unittest.TestCase):
         expect(self.page.get_by_role("article", name="Wishlists", exact=True)).to_have_count(0)
 
         self.click("History")
-        edit_entry = self.page.get_by_role("article").filter(has_text="View brief v2")
+        self.page.get_by_text("Show 1 edit in Version 1", exact=True).click()
+        edit_entry = self.page.locator(".history-subentry").filter(has_text="Edit 1")
         expect(edit_entry).to_contain_text("Updated requirement 8")
         expect(edit_entry).to_contain_text("Before · Unmentioned · Wishlists")
         expect(edit_entry).to_contain_text("After · Unmentioned · " + updated)
 
         self.click("Scope")
         undo.click()
-        expect(self.page.get_by_text("Version 3", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Version 1", exact=False)).to_be_visible()
         expect(self.page.get_by_role("article", name="Wishlists", exact=True)).to_be_visible()
         expect(self.page.get_by_role("article", name=updated, exact=True)).to_have_count(0)
 
         self.click("History")
+        self.page.get_by_text("Show 2 edits in Version 1", exact=True).click()
         expect(self.page.get_by_role("article").filter(has_text="View brief v1")).to_be_visible()
-        expect(self.page.get_by_role("article").filter(has_text="View brief v2")).to_be_visible()
-        expect(self.page.get_by_role("article").filter(has_text="View brief v3")).to_be_visible()
+        expect(self.page.locator(".history-subentry").filter(has_text="Edit 1")).to_be_visible()
+        expect(self.page.locator(".history-subentry").filter(has_text="Edit 2")).to_be_visible()
         self.assertEqual(self.requests, [])
         self.assertEqual(self.criterion_requests, [])
 
@@ -813,11 +904,11 @@ class Acceptance(unittest.TestCase):
         conflict.get_by_role("textbox").fill("Move launch to May 9.")
         self.click("Save answer", conflict)
         self.counts(2, 0, 0)
-        expect(self.page.get_by_text("Version 2", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Version 1", exact=False)).to_be_visible()
         expect(undo).to_be_enabled()
 
         undo.click()
-        expect(self.page.get_by_text("Version 3", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Version 1", exact=False)).to_be_visible()
         self.counts(3, 1, 0)
         restored = self.page.get_by_role("article", name=re.compile("after launch"))
         expect(restored.get_by_role("textbox")).to_be_visible()
@@ -828,9 +919,10 @@ class Acceptance(unittest.TestCase):
         expect(self.page.get_by_role("article", name="Product photos arrive May 8.", exact=True)).to_be_visible()
 
         self.click("History")
+        self.page.get_by_text("Show 2 edits in Version 1", exact=True).click()
         expect(self.page.get_by_role("article").filter(has_text="View brief v1")).to_be_visible()
-        expect(self.page.get_by_role("article").filter(has_text="View brief v2")).to_be_visible()
-        expect(self.page.get_by_role("article").filter(has_text="View brief v3")).to_be_visible()
+        expect(self.page.locator(".history-subentry").filter(has_text="Edit 1")).to_be_visible()
+        expect(self.page.locator(".history-subentry").filter(has_text="Edit 2")).to_be_visible()
         self.assertEqual(self.requests, [])
         self.assertEqual(self.criterion_requests, [])
 

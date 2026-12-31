@@ -141,3 +141,38 @@ test('combines status filter and trimmed case-insensitive query', () => {
     [7],
   )
 })
+
+test('filters Confirmed and Assumed statuses accurately', () => {
+  const review: Review = {
+    items: [
+      ...sampleReview().items,
+      { text: 'Email notifications are enabled', source: '', category: 'Functional', status: 'Assumed' },
+    ],
+    questions: sampleReview().questions,
+  }
+  assert.deepEqual(
+    filterRequirements(review, 'Confirmed', '').map((r) => r.id),
+    [0],
+  )
+  assert.deepEqual(
+    filterRequirements(review, 'Assumed', '').map((r) => r.id),
+    [4],
+  )
+})
+
+test('categorizes source-backed Needs review items as Confirmed while keeping non-source items in Needs review', () => {
+  const review: Review = {
+    items: [
+      { text: 'Build the banking website', source: 'Build the banking website', category: 'Functional', status: 'Needs review' },
+      { text: 'Unlinked draft item', source: '', category: 'Functional', status: 'Needs review' },
+      { text: 'Load fast', source: 'Load fast', category: 'Non-functional', status: 'Ambiguous' },
+    ],
+    questions: [
+      { item: 0, type: 'Missing', prompt: 'Which banking features are in MVP?' },
+      { item: 2, type: 'Ambiguous', prompt: 'How fast?' },
+    ],
+  }
+  assert.deepEqual(filterRequirements(review, 'Confirmed', '').map((r) => r.id), [0])
+  assert.deepEqual(filterRequirements(review, 'Needs review', '').map((r) => r.id), [1])
+  assert.deepEqual(filterRequirements(review, 'Ambiguous', '').map((r) => r.id), [2])
+})

@@ -15,7 +15,7 @@ from docx import Document
 from fastapi import HTTPException
 from sqlalchemy import Engine, insert, select
 
-from .access import require_access
+from .access import require_access, resolve_names
 from .database import documents, projects, revisions
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -60,10 +60,27 @@ def _numbered(values: list[str]) -> list[str]:
     return [f"{index}. {value}" for index, value in enumerate(values, 1)]
 
 
-def render(name: str, source: str, version: int, snapshot: dict) -> bytes:
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+
+
+def _display_actor(actor: str, names: dict[str, str] | None = None) -> str:
+    if names and actor in names:
+        return names[actor]
+    return "Team member" if _UUID_RE.match(actor) else actor
+
+
+def render(name: str, source: str, version: int, snapshot: dict, names: dict[str, str] | None = None) -> bytes:
     doc = Document()
     doc.add_heading(f"{name} — Project brief v{version}", 0)
     items, questions = snapshot["items"], snapshot["questions"]
+    answered = [q for q in questions if q.get("answer")]
+    accepted = sum(bool(q.get("acceptedBy")) for q in answered)
+    flagged = sum(q.get("assessment", {}).get("result", "Valid") != "Valid" for q in answered)
+    doc.add_paragraph(f'{_display_actor(snapshot["actor"], names)} · {snapshot["time"]}')
+    doc.add_paragraph(f"{len(questions) - len(answered)} open questions · "
+                      f"{len(answered) - accepted - flagged} awaiting review · "
+                      f"{flagged} flagged · {accepted} accepted answers")
+    doc.add_paragraph("Version update · " + snapshot["change"])
 
     def section(title, lines):
         if lines:
@@ -71,8 +88,15 @@ def render(name: str, source: str, version: int, snapshot: dict) -> bytes:
             for line in lines:
                 doc.add_paragraph(line)
 
+    def effective_status(item):
+        if item["status"] == "Confirmed":
+            return "Confirmed"
+        if item["status"] == "Needs review" and item.get("source", "").strip():
+            return "Confirmed"
+        return item["status"]
+
     def by_status(status):
-        return [i["text"] for i in items if i["status"] == status]
+        return [i["text"] for i in items if effective_status(i) == status]
 
     section("Confirmed requirements", by_status("Confirmed"))
     for status, title in [("Approved", "Approved acceptance criteria"),
@@ -86,7 +110,29 @@ def render(name: str, source: str, version: int, snapshot: dict) -> bytes:
     section("Excluded from scope", by_status("Excluded"))
     section("Unmentioned suggestions", by_status("Unmentioned"))
     section("Unconfirmed assumptions", by_status("Assumed"))
-    section("Clarifications", _numbered([q["prompt"] + "\n" + q["answer"].strip() for q in questions if q.get("answer")]))
+    if questions:
+        doc.add_heading("Question history", 1)
+    for number, q in enumerate(questions, 1):
+        label = f'Q{number} · R{q["item"] + 1}'
+        if "related" in q:
+            label += f' + R{q["related"] + 1}'
+        if "parent" in q:
+            label += f' · Follow-up to Q{q["parent"] + 1}'
+        doc.add_heading(label, 2)
+        doc.add_paragraph(q["prompt"])
+        if q.get("answer"):
+            doc.add_paragraph(q["answer"])
+            decision = (f'Accepted by {_display_actor(q["acceptedBy"], names)} in v{q["acceptedVersion"]}'
+                        if q.get("acceptedBy") else "Awaiting review")
+            if q.get("assessment", {}).get("result", "Valid") != "Valid":
+                decision = "Needs clarification"
+            if q.get("answeredBy"):
+                decision = f'Answered by {_display_actor(q["answeredBy"], names)} in v{q["answeredVersion"]} · ' + decision
+            doc.add_paragraph(decision)
+            if check := q.get("assessment"):
+                doc.add_paragraph(f'Review v{check["version"]} · {check["result"]} · {check["reason"]}')
+    for update in snapshot.get("updates", []):
+        section(f'Client update v{update["version"]}', _summarize_source(update["text"]))
     section("Source description", _summarize_source(source))
     buffer = BytesIO()
     doc.save(buffer)
@@ -112,6 +158,12 @@ def brief_document(engine: Engine, project_id: str, actor: str, version: int, *,
                                                     revisions.c.version == version)).first()
             if not row:
                 raise HTTPException(404, "Revision not found.")
+            snapshot_actors = {row.snapshot.get("actor", "")}
+            for q in row.snapshot.get("questions", []):
+                for key in ("askedBy", "answeredBy", "acceptedBy"):
+                    if q.get(key):
+                        snapshot_actors.add(q[key])
+            names = resolve_names(db, snapshot_actors)
 
     prefix = f"briefs/{project_id}/v{version}/"
     try:
@@ -124,7 +176,7 @@ def brief_document(engine: Engine, project_id: str, actor: str, version: int, *,
             # Bind the key to the exact saved content, independent of DOCX timestamps.
             identity = json.dumps([row.name, row.source, row.snapshot], sort_keys=True)
             key = prefix + hashlib.sha256(identity.encode()).hexdigest() + ".docx"
-            body = render(row.name, row.source, version, row.snapshot)
+            body = render(row.name, row.source, version, row.snapshot, names)
             # Never overwrite an archived revision. Retrying after a lost DB
             # commit or another writer's success can safely adopt the same key.
             try:
