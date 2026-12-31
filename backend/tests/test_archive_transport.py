@@ -93,8 +93,8 @@ class ArchiveTransportTests(ProjectFixture):
             self.assertTrue(path.startswith(f'/synthetic-briefs/briefs/{project["id"]}/v1/'))
             self.assertEqual(original.content, objects[path])
             paragraphs = [p.text for p in Document(BytesIO(original.content)).paragraphs]
-            self.assertIn("Needs review", paragraphs)
-            self.assertIn("1. " + ITEM["text"], paragraphs)
+            self.assertIn("Confirmed requirements", paragraphs)
+            self.assertIn(ITEM["text"], paragraphs)
             # Recreate the state after a successful PUT followed by a failed SQL commit.
             with self.engine.begin() as db:
                 db.execute(documents.delete().where(documents.c.project_id == project["id"]))

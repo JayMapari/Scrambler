@@ -67,8 +67,8 @@ These are the initial permissions pending production policy review. Every listed
 | --- | --- |
 | Owner | All project actions, archive briefs, list and change grants |
 | Client | Answer questions, confirm requirements, approve or reject proposed criteria |
-| Manager | Edit or exclude requirements, propose revised criteria, archive briefs |
-| Developer | Propose revised criteria |
+| Manager | Review new versions, ask questions, accept answers, edit or exclude requirements, propose revised criteria and archive briefs |
+| Developer | Ask questions, accept answers and propose revised criteria |
 | Viewer | None |
 
 The owner grants or updates one pool subject at a time. Use the exact ID from the recipient's account page. This does not look up an email or send an invitation. A null role revokes access. Each change records actor, subject, previous and new role and UTC time in `project_access_log`. Membership changes do not create a new brief version. Revisions and grant updates synchronize on the project row. The API rechecks the actor's permission after generation. Reopen the workspace to refresh displayed controls after a role change.
@@ -79,6 +79,8 @@ The owner grants or updates one pool subject at a time. Use the exact ID from th
 | --- | --- | --- |
 | POST `/api/v1/analysis` | `{"source":"Users can browse products."}` | Validated draft with `items` and `questions`. No database writes. |
 | POST `/api/v1/analysis/extract` | One binary file with its matching Content-Type | Editable Gemini transcription or visual observations in `{"text":"…"}`. No database writes. |
+| POST `/api/v1/analysis/follow-up` | `{"source":"…"}` with linked requirements and the conversation | Editable question in `{"text":"…"}`, empty if no further question is suggested. Uses analysis permissions and saves nothing. |
+| POST `/api/v1/analysis/revision` | Latest browser `snapshot`, one-based `version`, optional client update in `text` | Reviewed snapshot for browser storage. No database writes. |
 | POST `/api/v1/criterion` | `{"requirement":"Visitors may browse."}` | Validated `{ "text": "…" }` proposal only. No database writes. |
 | POST `/api/v1/projects` | `{"name":"Sample store","source":"Users can browse products."}` | Project with validated revision 1. |
 | GET `/api/v1/me` | | Verified account `subject`. |
@@ -113,11 +115,19 @@ For server projects, send a confirm action without text. The API checks access,
 version, status and open questions before sending the stored requirement to Gemini.
 It releases the read connection during generation and checks the version again
 before saving the confirmation and proposed criterion in one revision. A failed
-draft saves nothing. Other actions do not invoke Gemini.
+draft saves nothing. The other action that uses Gemini is `revise`. Send the latest
+`version`, `kind: "revise"` and an optional client update in `text` (up to 500,000
+characters). Without a client update at least one answer is required. Only the
+server's stored snapshot is used for a shared project. Stale versions, revoked
+permissions and incomplete assessments cannot append revisions.
 
 For actions, send the latest history length as the one-based version. Use a
-zero-based question index for `answer` and an item index for other indexed actions.
-Include `text` only for `answer`, `edit` and `propose`. The version update and
+zero-based question index for `answer`, `acceptAnswer` and `followUp`. Use an item
+index for `ask` and the other indexed actions. Include `text` for `answer`, `ask`
+and `followUp` (up to 1,000 characters), and for `edit` and `propose`. A follow-up
+inherits both sides of a conflict. Posting a question clears criteria for linked
+items and returns them to review. Accepting an answer records the reviewer and
+version without confirming scope or approving a criterion. The version update and
 new snapshot share one transaction. On 409, reload and review the latest history
 before submitting another action.
 

@@ -51,10 +51,14 @@ Use Node.js 24 and npm. From the project directory run `npm ci`, then `npm run d
 
 1. Open the homepage or `/#new`. Send the project name and then your name. Describe what the project should do and what to exclude. Press Enter to send or Shift+Enter for another line of requirements. Edit an earlier reply before submitting if needed. **View example** opens a sample review offline. Reloading resets the example.
 2. In **Scope**, search the requirements and filter by status. Search covers the original text, clarifications and criteria. Open **Original description** and select an excerpt to reveal its requirement, even when filters hide it.
-3. In **Questions**, resolve the possible date conflict and clarify ambiguous phrases. Answering Yes to a conditional deadline question opens its follow-up if Gemini supplied one.
+3. In **Questions**, answer the client questions. Owners, managers and developers can **Accept answer** or **Ask follow-up**. Use **Ask a question** in Scope to start a new discussion. Each posted question, reply and acceptance saves a separate version. Posting a question reopens the linked requirements for review, including both sides of a conflict, and clears their current criteria. Accepting an answer records a review decision. Scope confirmation and criterion approval are separate steps.
 4. Confirm a requirement in Scope to request a Gemini proposal. Edit, propose, approve, or reject its criterion under **Acceptance**. Revising the requirement clears the current criterion. Previous versions stay in **History**.
 5. **Undo last change** restores the previous review as a new version. You can undo once per change. For server projects, only owners can undo their own latest action.
-6. Open **Brief**, choose a version, then use **Download DOCX** or select Save as PDF in the browser print dialog.
+6. Open **Brief**, choose a version and select **Full brief** or **Developer handoff**. The handoff includes questions, answers, review decisions and linked requirements through that version. Use **Download PDF**, **Download DOCX** or **Print / Save PDF**. The server archive stores full briefs only.
+7. In **Brief**, choose **Create new version** to open the project chat. Paste a client update or attach images or a PDF and select **Analyze new version**. To review existing answers alone, leave the message blank and select **Recheck answers**. Gemini checks each answer against its question and the latest requirements. Flagged answers lose acceptance and reopen for clarification. A valid assessment still needs human acceptance.
+8. Successful reviews open **Scope** for the new version. Check **Risks**, **Questions**, **Acceptance**, **History** and **Brief** as needed. Choose **Compare versions** in the project header to see v1 and the latest version side by side, or select any earlier and later pair. Prior briefs remain available through **Brief version**.
+
+**Ask follow-up** includes an editable offline suggestion. **Suggest with Gemini** sends the linked requirements and conversation to Gemini for a draft. Only **Post question** adds it to the project. For separate client and developer identities, use a shared server project. Browser projects record the local reviewer name for all actions.
 
 Switch between **Light mode** and **Dark mode** in the header. The theme preference stays in the current browser when local storage is available. The animated neon 4×4 cube respects the operating system’s reduced-motion setting.
 
@@ -90,7 +94,7 @@ The browser keeps the Cognito access token in memory. Reloading or expiration re
 
 ### Share a server project
 
-The recipient can find **Your account ID** on the account page. The owner opens **Project access**, enters that ID, chooses viewer, developer, manager or client and selects **Save access**. All members can read the source and every historical version. Check the ID before granting access. The server checks the [role permissions](backend/README.md#project-roles) on each request. Use **Remove** to revoke access. Already downloaded copies remain with recipients.
+Project owners manage membership through the [API](backend/README.md#api-v1). Existing grants remain active. All members can read the source and every historical version. The server checks the [role permissions](backend/README.md#project-roles) on each request. Owners and managers can create a reviewed version.
 
 With private S3 storage configured, owners and managers can select a version under **Brief** and choose **Archive and download DOCX**. Other members can download existing archives. Normal DOCX downloads and PDF printing still run in the browser. See [AWS preparation](docs/aws.md) for the local infrastructure template and release checks. No deployment runs automatically.
 

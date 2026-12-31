@@ -14,6 +14,47 @@ _YES_NO_START = re.compile(
     re.IGNORECASE,
 )
 _CHOICE_LIST = re.compile(r",\s*or\b", re.IGNORECASE)
+_IMPLEMENTATION_DETAIL_PATTERNS = (
+    re.compile(
+        r"\b(?:hashing\s+algorithm|hash\s+function|password\s+hash(?:ing)?|"
+        r"algorithm\s+to\s+hash\s+passwords?|hash(?:ing)?\s+algorithm\s+for\s+(?:storing\s+)?passwords?|"
+        r"salt\s+(?:config\w*|length|size|format|storage|generation|value)|"
+        r"pepper(?:ing)?|bcrypt|argon2(?:id|i|d)?|scrypt|pbkdf2|work\s+factor|cost\s+factor|"
+        r"key\s+derivation|cipher\s+mode|encryption\s+(?:algorithm|cipher|mode|key\s+length|iv|nonce)|"
+        r"signing\s+algorithm|hs256|rs256|es256|ed25519)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:jwt\s+(?:signing|secret|format|structure|payload|algorithm|claims?)|"
+        r"opaque\s+token|refresh\s+token\s+(?:rotation|format|storage)|"
+        r"csrf\s+token\s+(?:transport|header|storage|implementation)|"
+        r"cookie\s+(?:flags?|attributes?|samesite|httponly)|"
+        r"cors\s+(?:headers?|configuration|policy\s+headers?)|"
+        r"tls\s+(?:cipher|version|handshake)|http\s+status\s+codes?|regex\s+pattern)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:column\s+types?|data\s+types?\s+in\s+(?:the\s+)?database|table\s+schema|"
+        r"database\s+(?:indexes?|indexing|schema|engine|normalization|sharding)|"
+        r"(?:primary|foreign)\s+key\s+(?:type|format|strategy)|uuid\s+vs\s+(?:int|auto[- ]?increment)|"
+        r"orm\s+(?:library|framework|choice)|folder\s+structure|directory\s+structure|"
+        r"state[- ]management\s+library|css\s+(?:framework|naming|class(?:es)?|methodology)|"
+        r"build\s+(?:tool|bundler)|unit[- ]test(?:ing)?\s+(?:framework|library)|"
+        r"logging\s+(?:library|framework)|retry\s+backoff|connection\s+pool\s+size|"
+        r"cache\s+ttl|endpoint\s+naming|variable\s+naming|code\s+style)\b",
+        re.IGNORECASE,
+    ),
+)
+
+
+def is_implementation_detail_prompt(prompt: str) -> bool:
+    """Return True when a question asks the client to decide low-level engineering internals."""
+    cleaned = prompt.strip()
+    return any(pattern.search(cleaned) for pattern in _IMPLEMENTATION_DETAIL_PATTERNS)
+
+
+def normalize_question_prompt(prompt: str) -> str:
+    return " ".join(prompt.casefold().split()).rstrip("?!.。？！")
 
 
 def is_yes_no_prompt(prompt: str, *, strict: bool = False) -> bool:
@@ -37,6 +78,10 @@ class CriterionRequest(StrictModel):
 
 class CriterionDraft(StrictModel):
     text: NonBlank = Field(max_length=16000)
+
+
+class FollowUpDraft(StrictModel):
+    text: str = Field(max_length=1000)
 
 
 class ExtractedText(StrictModel):

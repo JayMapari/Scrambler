@@ -64,5 +64,5 @@ test('AT-02/05/09: resolving one dependency leaves unrelated questions and sourc
   assert.deepEqual(sections['Source description'], [source])
   assert.deepEqual(sections.Clarifications, ['1. ' + review.questions[question].prompt + '\n' + resolution])
   assert.equal(sections['Open questions'].length, 2)
-  assert.equal(sections['Confirmed requirements'], undefined)
+  assert.deepEqual(sections['Confirmed requirements'], [photos])
 })

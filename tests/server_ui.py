@@ -3,7 +3,6 @@ import base64
 import hashlib
 import json
 import os
-import re
 import sys
 import time
 import unittest
@@ -35,6 +34,21 @@ SCREENSHOT = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC
 
 
 class Provider:
+    async def review_version(self, source):
+        context = json.loads(source)
+        assert context["newMessage"] == "Support French."
+        assert context["answeredQuestions"][1]["answer"] == "Soon"
+        return json.dumps({
+            "additions": [{"source": "Support French.", "category": "Functional", "excluded": False}],
+            "checks": [
+                {"question": 0, "result": "Valid", "reason": "The deadline is fixed.", "prompt": ""},
+                {"question": 1, "result": "Ambiguous", "reason": "Soon is not a calendar date.",
+                 "prompt": "What is the exact launch date?"},
+            ],
+            "issues": [{"item": context["firstNewItem"], "type": "Missing",
+                        "prompt": "Which screens must support French?"}],
+        })
+
     async def extract(self, content, mime_type):
         assert content == SCREENSHOT and mime_type == "image/png"
         return json.dumps({"text": SOURCE})
@@ -162,16 +176,8 @@ class ServerUI(unittest.TestCase):
         click("Analyze and save")
         expect(page.get_by_text("AI inference", exact=False)).to_be_visible()
         self.assertEqual(self.api_requests.count("/api/v1/analysis/extract"), 1)
-        page.get_by_text("Project access · owner").click()
-        page.get_by_label("Member account ID").fill("sample-member")
-        click("Save access")
-        expect(page.get_by_text("sample-member · viewer")).to_be_visible()
-        remove_member = page.get_by_role("button", name=re.compile("Remove.*sample-member", re.I))
-        expect(remove_member).to_have_count(1)
-        self.assertTrue(remove_member.get_attribute("aria-label"))
-        remove_member.click()
-        expect(page.get_by_text("Access removed.")).to_be_visible()
-        page.get_by_text("Project access · owner").click()
+        expect(page.get_by_text("Project access · owner")).to_have_count(0)
+        expect(page.get_by_label("Member account ID")).to_have_count(0)
         click("Questions")
         click("Yes")
         page.get_by_role("textbox", name="When?", exact=True).fill("May 1")
@@ -184,10 +190,11 @@ class ServerUI(unittest.TestCase):
         click("Approve")
         expect(page.get_by_text("Approved", exact=True)).to_be_visible()
         page.get_by_role("main").get_by_role("link", name="My projects").click()
-        page.get_by_role("link", name="Demo Version 5").click()
+        page.get_by_role("link", name="Demo Version 1").click()
         click("Brief")
         expect(page.get_by_text("Approved acceptance criteria", exact=True)).to_be_visible()
         expect(page.get_by_text("Unconfirmed assumptions", exact=True)).to_be_visible()
+        click("All edits · 5")
         page.get_by_label("Brief version").select_option("0")
         expect(page.get_by_text("Approved acceptance criteria", exact=True)).to_have_count(0)
         with page.expect_download() as download:
@@ -198,6 +205,90 @@ class ServerUI(unittest.TestCase):
         self.storage.put_object.assert_called_once()
         self.assertEqual(self.pool.paths, ["/pool/.well-known/jwks.json"])
         self.assertEqual(page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('scrambler.projects.'))"), [])
+
+    def review_next_version(self, server):
+        page = self.page
+        def click(name):
+            page.get_by_role("button", name=name, exact=True).click()
+
+        click("Sign in with Cognito")
+        expect(page.get_by_role("heading", name="My projects")).to_be_visible()
+        if server:
+            owner = {"Authorization": "Bearer " + self.token("owner")}
+            created = self.client.post("/api/v1/projects", headers=owner, json={"name": "Demo", "source": SOURCE})
+            page.goto(ORIGIN + "/#account/" + created.json()["id"])
+        else:
+            page.get_by_role("link", name="New browser project").click()
+            for label, text in (("Project name", "Browser"), ("Your name", "Sam"), ("Project description", SOURCE)):
+                field = page.get_by_label(label, exact=True)
+                field.fill(text)
+                field.press("Enter")
+        click("Questions")
+        click("Yes")
+        page.get_by_role("textbox", name="When?", exact=True).fill("Soon")
+        click("Save answer")
+        click("Brief")
+        expect(page.get_by_label("New client requirements")).to_have_count(0)
+        if not server:
+            page.set_viewport_size({"width": 375, "height": 812})
+        click("Create new version")
+        expect(page.get_by_role("heading", name="Create version 2")).to_be_visible()
+        self.assertTrue(page.url.endswith("/new-version"))
+        expect(page.locator(".brief")).to_have_count(0)
+        expect(page.get_by_role("button", name="Recheck answers")).to_be_enabled()
+        update = page.get_by_label("New client requirements")
+        update.fill("Support French.")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        endpoint = "**/api/v1/projects/*/actions" if server else "**/api/v1/analysis/revision"
+        page.route(endpoint, lambda route: route.fulfill(status=502), times=1)
+        click("Analyze new version")
+        expect(page.get_by_role("alert")).to_be_visible()
+        expect(update).to_have_value("Support French.")
+        click("Analyze new version")
+        expect(page.get_by_text("Version 2 created")).to_be_visible()
+        expect(page.get_by_role("button", name="Scope", exact=True)).to_have_attribute("aria-pressed", "true")
+        expect(page.get_by_role("article", name="Support French.")).to_be_visible()
+        for tab in ("Risks", "History", "Acceptance"):
+            click(tab)
+            expect(page.get_by_role("button", name=tab, exact=True)).to_have_attribute("aria-pressed", "true")
+        page.get_by_role("link", name="Compare versions").click()
+        expect(page.get_by_role("heading", name="Compare versions")).to_be_visible()
+        self.assertTrue(page.url.endswith("/compare"))
+        click("All edits · 4")
+        earlier, later = page.get_by_label("Earlier version"), page.get_by_label("Later version")
+        expect(earlier).to_have_value("0")
+        expect(later).to_have_value("3")
+        expect(page.locator(".version-diff")).to_contain_text("Soon is not a calendar date.")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        earlier.select_option("1")
+        later.select_option("2")
+        expect(page.locator(".version-diff")).not_to_contain_text("Support French.")
+        page.get_by_role("link", name="Back to project").click()
+        click("Brief")
+        report = page.locator(".brief")
+        expect(report).to_contain_text("Soon is not a calendar date.")
+        expect(report).to_contain_text("Which screens must support French?")
+        expect(report).to_contain_text("1 requirement added · 2 answers checked")
+        click("All edits · 4")
+        page.get_by_label("Brief version").select_option("2")
+        expect(report).not_to_contain_text("Support French.")
+        expect(report).not_to_contain_text("Soon is not a calendar date.")
+        page.get_by_label("Brief version").select_option("3")
+        click("Scope")
+        click("Review questions and answers")
+        expect(page.get_by_role("article", name="What is the exact launch date?")).to_be_focused()
+        expect(page.get_by_role("textbox", name="What is the exact launch date?")).to_be_enabled()
+        expect(page.locator("#question-1").get_by_role("button", name="Accept answer")).to_have_count(0)
+        click("Scope")
+        expect(page.get_by_role("article", name="Support French.")).to_be_visible()
+        click("Undo last change")
+        expect(page.get_by_role("article", name="Support French.")).to_have_count(0)
+
+    def test_browser_version_review(self):
+        self.review_next_version(False)
+
+    def test_server_version_review(self):
+        self.review_next_version(True)
 
     def test_owner_undo_survives_reopening_and_preserves_prior_brief(self):
         page = self.page
@@ -212,14 +303,15 @@ class ServerUI(unittest.TestCase):
         page.get_by_role("button", name="Yes", exact=True).click()
         expect(page.get_by_role("textbox", name="When?")).to_be_visible()
         undo.click()
-        expect(page.get_by_text("Version 3", exact=False)).to_be_visible()
+        expect(page.get_by_text("Version 1 · 2 edits", exact=False)).to_be_visible()
         expect(undo).to_be_disabled()
         expect(page.get_by_role("textbox", name="When?")).to_have_count(0)
         page.get_by_role("main").get_by_role("link", name="My projects").click()
-        page.get_by_role("link", name="Demo Version 3").click()
+        page.get_by_role("link", name="Demo Version 1").click()
         expect(undo).to_be_disabled()
         page.get_by_role("button", name="History", exact=True).click()
-        page.get_by_role("button", name="View brief v2").click()
+        page.get_by_text("Show 2 edits in Version 1", exact=True).click()
+        page.locator(".history-subentry").filter(has_text="Edit 1").get_by_role("button", name="View brief").click()
         expect(page.get_by_text("1. When?", exact=True)).to_be_visible()
         history = self.client.get(path, headers=owner).json()["history"]
         self.assertEqual(len(history), 3)
@@ -253,11 +345,12 @@ class ServerUI(unittest.TestCase):
         login.click()
         expect(page).to_have_url(ORIGIN + "/#projects")
         page.get_by_role("link", name="Account", exact=True).click()
-        expect(page.get_by_text("Your account ID · owner")).to_be_visible()
+        expect(page.get_by_role("heading", name="Your account")).to_be_visible()
+        expect(page.get_by_text("Your account ID")).to_have_count(0)
         self.assertIsNone(page.evaluate("sessionStorage.getItem('scrambler.login')"))
         page.clock.fast_forward(601_000)
         expect(login).to_be_visible()
-        expect(page.get_by_text("Your account ID · owner")).to_have_count(0)
+        expect(page.get_by_role("heading", name="Your account")).to_have_count(0)
         login.click()
         page.get_by_role("link", name="Account", exact=True).click()
         page.get_by_role("button", name="Sign out").click()
@@ -286,7 +379,9 @@ class ServerUI(unittest.TestCase):
         grant("viewer")
         page.get_by_role("main").get_by_role("link", name="My projects").click()
         page.get_by_role("link", name="Demo Version 1").click()
-        page.get_by_text("Project access · viewer").click()
+        expect(page.get_by_text("Project access · viewer")).to_have_count(0)
+        page.get_by_role("button", name="Brief", exact=True).click()
+        expect(page.get_by_role("button", name="Create new version")).to_have_count(0)
         expect(page.get_by_role("button", name="Undo last change")).to_have_count(0)
         expect(page.get_by_label("Member account ID")).to_have_count(0)
         page.get_by_role("button", name="Brief", exact=True).click()
@@ -299,7 +394,7 @@ class ServerUI(unittest.TestCase):
         grant("client")
         page.get_by_role("main").get_by_role("link", name="My projects").click()
         page.get_by_role("link", name="Demo Version 1").click()
-        expect(page.get_by_text("Project access · client")).to_be_visible()
+        expect(page.get_by_role("heading", name="Demo", exact=True)).to_be_visible()
         page.get_by_role("button", name="Questions", exact=True).click()
         page.get_by_role("button", name="Yes", exact=True).click()
         answer = page.get_by_role("textbox", name="When?", exact=True)

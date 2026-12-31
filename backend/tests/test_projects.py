@@ -98,6 +98,7 @@ class ProjectTests(ProjectFixture):
         self.assertEqual(self.client.get(self.path).json(), revised)
         self.assertEqual(self.client.get(PATH).json(), [{
             "id": project["id"], "name": project["name"], "version": 2, "time": last["time"],
+            "display_version": 1,
         }])
 
     def test_owner_isolation_and_unknown_id(self):

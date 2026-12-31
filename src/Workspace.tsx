@@ -1,24 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
-import { draftError, requestCriterion, SignInRequired } from './analysis'
-import type { Access, Action, Decision } from './projects'
+import { draftError, requestCriterion, requestFollowUp, requestRevision, SignInRequired } from './analysis'
+import { Chat, emptyChat } from './Chat'
+import { VersionComparison } from './VersionComparison'
+import type { Access, Action, Decision, WorkspacePage } from './projects'
 import { ScopeTools } from './ScopeTools'
 import { filterRequirements } from './filterRequirements'
 import {
-  AlertTriangle, ArrowLeft, Check, Download, FileText, History, ListChecks, MessagesSquare,
-  Printer, ScanText, Undo2,
+  AlertTriangle, ArrowLeft, Check, ChevronDown, Download, FileText, History, ListChecks, MessagesSquare,
+  Plus, Printer, ScanText, Undo2,
 } from './icons'
 import { QuestionDetails, Risks } from './Risks'
+import { buildReport } from './report'
+import './brief.css'
 import {
-  brief,
-  compareVersions,
+  addQuestion,
+  canAsk,
   criterionDecision,
+  effectiveStatus,
+  formatActor,
   hasOpenQuestion,
   historyStatus,
   isSecurityRisk,
   isYesNoQuestion,
+  needsClarification,
+  projectVersions,
   respond,
+  requirementText,
   splitClarifiedText,
+  suggestFollowUp,
   summarizeSource,
+  versionNumberForIndex,
   type Project,
   type Item,
   type Question,
@@ -33,20 +44,63 @@ const tabIcons = {
 }
 type Commit = (action: Decision) => Promise<boolean>
 
-function localDecision(project: Project, action: Decision, proposal?: string) {
+function localDecision(
+  project: Project,
+  action: Exclude<Decision, { kind: 'revise' }>,
+  proposal?: string,
+  proposals?: Map<number, string>,
+) {
   const current = project.history.at(-1)!
   if (action.kind === 'undo') {
     const previous = project.history.at(-2)!
     return {
-      items: previous.items, questions: previous.questions,
+      ...previous,
       change: 'Undo: ' + current.change, before: current.after, after: current.before,
     }
   }
-  const { kind, index, text } = action
   const draft = structuredClone(current)
+  const version = project.history.length + 1
+  if (action.kind === 'acceptAllAnswers') {
+    const waiting = draft.questions.filter(q => q.answer && !q.acceptedBy && !needsClarification(q))
+    if (!waiting.length) throw new Error('No pending answers.')
+    for (const q of waiting) {
+      q.acceptedBy = current.actor
+      q.acceptedVersion = version
+    }
+    const noun = waiting.length === 1 ? 'answer' : 'answers'
+    return { ...draft, change: `Accepted ${waiting.length} ${noun}`, before: 'Awaiting review', after: `${waiting.length} ${noun} accepted` }
+  }
+  if (action.kind === 'confirmAll') {
+    const targets = draft.items
+      .map((item, id) => ({ item, id }))
+      .filter(({ item, id }) => item.status === 'Needs review' && !hasOpenQuestion(draft, id))
+    if (!targets.length) throw new Error('No requirements available to confirm.')
+    for (const { item, id } of targets) {
+      const text = proposals?.get(id)
+      if (!text) throw new Error('Missing criterion draft')
+      item.status = 'Confirmed'
+      item.criterion = { text, status: 'Proposed' }
+    }
+    const noun = targets.length === 1 ? 'requirement' : 'requirements'
+    return { ...draft, change: `Confirmed ${targets.length} ${noun}`, before: 'Needs review', after: `${targets.length} ${noun} confirmed` }
+  }
+  const { kind, index, text } = action
+  if (kind === 'acceptAnswer') {
+    const q = draft.questions[index]
+    if (!q?.answer || q.acceptedBy || needsClarification(q)) throw new Error('No pending answer.')
+    q.acceptedBy = current.actor
+    q.acceptedVersion = version
+    return { ...draft, change: 'Accepted answer: ' + q.prompt, before: q.answer, after: 'Accepted' }
+  }
+  if (kind === 'ask' || kind === 'followUp') {
+    const parent = kind === 'followUp' ? draft.questions[index] : undefined
+    addQuestion(draft, parent?.item ?? index, text, current.actor, version, parent ? index : undefined)
+    const change = parent ? 'Follow-up: ' + parent.prompt : 'Question for requirement ' + (index + 1)
+    return { ...draft, change, before: 'Open for review', after: text }
+  }
   if (kind === 'answer') {
     const question = draft.questions[index]
-    respond(draft, index, text)
+    respond(draft, index, text, current.actor, version)
     return { ...draft, change: 'Answered: ' + question.prompt, before: 'Open', after: text }
   }
   const item = draft.items[index]
@@ -78,22 +132,35 @@ function localDecision(project: Project, action: Decision, proposal?: string) {
 
 export function Workspace({
   project: p,
+  page = 'scope',
+  serverError = '',
   save,
   submit,
   token,
+  userName,
   requiresLogin,
   disconnect,
   access,
   archivedBrief,
   versions,
-}: { project: Project; token?: string; requiresLogin?: boolean; access?: Access; disconnect?: () => void;
+}: { project: Project; page?: WorkspacePage; serverError?: string; token?: string; userName?: string; requiresLogin?: boolean; access?: Access; disconnect?: () => void;
      archivedBrief?: (version: number) => Promise<boolean>; versions?: Project[] } & (
   | { save: (project: Project) => void; submit?: never }
   | { save?: never; submit: (action: Action) => Promise<boolean> }
 )) {
   const latest = p.history.length - 1
-  const can = (kind: Action['kind']) => !submit || !!access?.actions.includes(kind)
-  const [view, setView] = useState<{ tab: Tab; target?: string }>({ tab: 'Scope' })
+  const versionGroups = projectVersions(p.history)
+  const currentVersion = versionGroups.at(-1)!
+  const hasExtraEdits = p.history.length > versionGroups.length
+  const [showAllEdits, setShowAllEdits] = useState(false)
+  const majorNum = (rev?: number) => (rev ? versionNumberForIndex(p.history, rev - 1) : rev)
+  const actorName = (actor?: string) => formatActor(actor, access?.names, access?.subject, userName)
+  const can = (kind: Action['kind']) => {
+    if (!submit) return true
+    const perm = kind === 'acceptAllAnswers' ? 'acceptAnswer' : kind === 'confirmAll' ? 'confirm' : kind
+    return !!access?.actions.includes(perm)
+  }
+  const [view, setView] = useState<{ tab: Tab; target?: string }>({ tab: page === 'brief' ? 'Brief' : 'Scope' })
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<Status | 'All'>('All')
   const { tab } = view
@@ -111,7 +178,13 @@ export function Workspace({
     card?.scrollIntoView({ block: 'start', behavior: 'instant' })
   }, [view])
   const [version, setVersion] = useState(latest)
-  const [compareFrom, setCompareFrom] = useState<number | ''>('')
+  const [draft, setDraft] = useState(() => ({ ...emptyChat, name: p.name, step: 2 }))
+  const canRevise = can('revise') && !requiresLogin
+  const projectPath = submit ? '#account/' + p.id : p.id === 'example' ? '#example' : '#project/' + p.id
+  const [handoff, setHandoff] = useState(false)
+  const report = tab === 'Brief'
+    ? buildReport(p, version, handoff, showAllEdits ? undefined : versionNumberForIndex(p.history, version), actorName)
+    : null
   const returnFocus = useRef('')
   useEffect(() => {
     // Saving can remove the initiating control. Restore its card only when the
@@ -121,13 +194,50 @@ export function Workspace({
     returnFocus.current = ''
   }, [latest, version])
   const [downloadError, setDownloadError] = useState(false)
+  const [exporting, setExporting] = useState('')
+  async function exportReport(format: 'PDF' | 'DOCX') {
+    if (!report || exporting) return
+    setDownloadError(false)
+    setExporting(format)
+    try {
+      const writer = format === 'PDF' ? await import('./pdf') : await import('./document')
+      await writer.download(report)
+    } catch {
+      setDownloadError(true)
+    } finally {
+      setExporting('')
+    }
+  }
   const current = p.history[latest]
+  async function suggest(question: Question, signal: AbortSignal) {
+    const ids = [question.item]
+    if (question.related !== undefined) ids.push(question.related)
+    const conversation = current.questions.filter(q =>
+      ids.includes(q.item) || (q.related !== undefined && ids.includes(q.related)))
+    const source = JSON.stringify({
+      requirements: ids.map(id => requirementText(current.items[id], current.questions)),
+      conversation: conversation.map(q => ({ prompt: q.prompt, answer: q.answer, accepted: !!q.acceptedBy })),
+      selected: { prompt: question.prompt, answer: question.answer },
+    })
+    try {
+      const text = await requestFollowUp(source, AbortSignal.any([signal, AbortSignal.timeout(60000)]), token)
+      return conversation.some(q => q.prompt.trim().toLowerCase() === text.toLowerCase()) ? '' : text
+    } catch (error) {
+      if (!signal.aborted && token && error instanceof SignInRequired) disconnect?.()
+      throw error
+    }
+  }
   const matches = tab === 'Scope' ? filterRequirements(current, status, query) : []
   const canUndo = latest > 0 && !current.change.startsWith('Undo: ') &&
     (tab !== 'Brief' || version === latest) &&
     (!submit || current.actor === access?.subject)
   const demo = p.id === 'example'
   const open = current.questions.filter((q) => !q.answer)
+  const flagged = current.questions.filter(needsClarification)
+  const pendingAnswers = current.questions.filter(q => q.answer && !q.acceptedBy && !needsClarification(q))
+  const confirmableItems = current.items
+    .map((item, id) => ({ item, id }))
+    .filter(({ item, id }) => item.status === 'Needs review' && !hasOpenQuestion(current, id))
   const conflicts = open.filter((q) => q.type === 'Conflict')
   const approvals = current.items.filter((i) => i.criterion?.status === 'Proposed')
   const dashboard = [
@@ -159,18 +269,38 @@ export function Workspace({
   const active = useRef<AbortController | null>(null)
   useEffect(() => () => active.current?.abort(), [])
   const commit: Commit = async (action) => {
-    if (saving.current || (action.kind === 'undo' && (!can('undo') || !canUndo))) return false
+    if (saving.current || !can(action.kind) || (action.kind === 'undo' && !canUndo)) return false
     const origin = document.activeElement?.closest('article')?.id
     saving.current = true
     setProblem('')
     const confirming = action.kind === 'confirm'
-    setPending(confirming ? 'Drafting a criterion with Gemini…' : 'Saving decision…')
+    const confirmingAll = action.kind === 'confirmAll'
+    setPending(action.kind === 'revise' ? 'Checking requirements and previous answers…' :
+      confirming ? 'Drafting a criterion with Gemini…' :
+      confirmingAll ? `Drafting criteria for ${confirmableItems.length} ${confirmableItems.length === 1 ? 'requirement' : 'requirements'} with Gemini…` :
+      action.kind === 'acceptAllAnswers' ? 'Confirming all answers…' : 'Saving decision…')
     try {
       if (submit) {
         if (!(await submit({ ...action, version: latest + 1 }))) return false
+      } else if (action.kind === 'revise') {
+        const controller = new AbortController()
+        const route = location.hash
+        active.current = controller
+        try {
+          const draft = await requestRevision(current, latest + 1, action.text ?? '',
+            AbortSignal.any([controller.signal, AbortSignal.timeout(65000)]), token, action.mode ?? 'both')
+          if (controller.signal.aborted || location.hash !== route) return false
+          save({ ...p, history: [...p.history, draft] })
+        } catch (error) {
+          if (controller.signal.aborted) return false
+          if (token && error instanceof SignInRequired) disconnect?.()
+          else setProblem(draftError(error) + ' No version was created.')
+          return false
+        }
       } else {
         let proposal: string | undefined
-        if (confirming) {
+        let proposals: Map<number, string> | undefined
+        if (confirming || confirmingAll) {
           if (requiresLogin) {
             setProblem('Sign in to draft a criterion. Nothing was saved.')
             return false
@@ -179,8 +309,23 @@ export function Workspace({
           const controller = new AbortController()
           active.current = controller
           try {
-            proposal = await requestCriterion(current.items[action.index].text,
-              AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), token)
+            if (confirming) {
+              proposal = await requestCriterion(current.items[action.index].text,
+                AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), token)
+            } else {
+              if (!confirmableItems.length) return false
+              proposals = new Map<number, string>()
+              const queue = [...confirmableItems]
+              const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
+                while (queue.length && !controller.signal.aborted) {
+                  const next = queue.shift()!
+                  const text = await requestCriterion(next.item.text,
+                    AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]), token)
+                  proposals!.set(next.id, text)
+                }
+              })
+              await Promise.all(workers)
+            }
             if (controller.signal.aborted || location.hash !== route) return false
           } catch (error) {
             if (controller.signal.aborted) return false
@@ -189,7 +334,7 @@ export function Workspace({
             return false
           }
         }
-        const draft = localDecision(p, action, proposal)
+        const draft = localDecision(p, action, proposal, proposals)
         save({
           ...p,
           history: [...p.history, { ...draft, actor: current.actor, time: new Date().toISOString() }],
@@ -197,12 +342,33 @@ export function Workspace({
       }
       returnFocus.current = origin ?? ''
       setVersion(latest + 1)
+      if (action.kind === 'revise' && location.hash === projectPath + '/new-version') {
+        location.replace(projectPath)
+      }
+      if (action.kind === 'ask' || action.kind === 'followUp') {
+        setTab('Questions', 'question-' + current.questions.length)
+      }
       return true
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Could not save this decision.')
+      return false
     } finally {
       active.current = null
       saving.current = false
       setPending('')
     }
+  }
+  if (page === 'compare') return <VersionComparison project={p} back={projectPath} formatName={actorName} />
+  if (page === 'new-version') {
+    if (!canRevise) return <p className="panel">You need permission to create a version.{' '}
+      <a className="link" href={projectPath}>Back to project</a></p>
+    return <Chat draft={draft} update={setDraft} busy={!!pending} error={problem || serverError}
+      server={!!submit} token={token} disconnect={disconnect}
+      revision={{ version: currentVersion.number, answers: current.questions.filter(q => q.answer).length, back: projectPath + '/brief' }}
+      submit={(source, mode) => {
+        const text = (source ?? draft.source).trim()
+        void commit({ kind: 'revise', text: text || undefined, mode })
+      }} />
   }
   return (
     <div className="workspace mx-auto">
@@ -223,8 +389,9 @@ export function Workspace({
           <p className="muted">
             {demo
               ? 'Interactive example · Changes last until reload'
-              : current.actor + (submit ? ' · Saved on server' : ' · Saved locally')}{' '}
-            · Version {latest + 1}
+              : actorName(current.actor) + (submit ? ' · Saved on server' : ' · Saved locally')}{' '}
+            · Version {currentVersion.number}
+            {currentVersion.actionsCount > 0 && ` · ${currentVersion.actionsCount} ${currentVersion.actionsCount === 1 ? 'edit' : 'edits'}`}
             {!demo && !submit && versions && versions.length > 1 && (
               <>
                 {' · '}
@@ -237,6 +404,9 @@ export function Workspace({
               </>
             )}
           </p>
+          {latest > 0 && <a className="btn small" href={projectPath + '/compare'}>
+            <History size={16} /> Compare versions
+          </a>}
           {can('undo') && (
             <button className="btn small" disabled={!canUndo || !!pending}
               title={canUndo ? current.change : 'No change available to undo'}
@@ -279,26 +449,56 @@ export function Workspace({
       <fieldset key={tab} className="min-w-0 no-print" disabled={!!pending}>
         {tab === 'Scope' && (
           <>
-            {can('confirm') && <p className="muted mb-4">
-              Confirming sends the current requirement and its clarifications to Google Gemini
-              for a proposed criterion. Approval is a separate decision.
-              {requiresLogin && <> <a className="link" href="#account">Sign in to confirm</a></>}
-            </p>}
-            <ScopeTools review={current} source={p.source} query={query} status={status}
+            {current.change === 'Requirements reviewed' &&
+              <div className="panel mb-5">
+                <strong>Version {currentVersion.number} created</strong>
+                <p className="muted my-2">{current.after}</p>
+                <button className="link" onClick={() => setTab('Questions',
+                  open.length ? 'question-' + current.questions.findIndex(q => !q.answer) : undefined)}>
+                  Review questions and answers
+                </button>
+              </div>}
+            {can('confirm') && (
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <p className="muted flex-1 min-w-0">
+                  Confirming sends the current requirement and its clarifications to Google Gemini
+                  for a proposed criterion. Approval is a separate decision.
+                  {requiresLogin && <> <a className="link" href="#account">Sign in to confirm</a></>}
+                </p>
+                {confirmableItems.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn small primary shrink-0"
+                    onClick={() => commit({ kind: 'confirmAll' })}
+                  >
+                    <Check size={16} aria-hidden="true" />
+                    Confirm all ({confirmableItems.length})
+                  </button>
+                )}
+              </div>
+            )}
+            <ScopeTools review={current} source={[p.source, ...(current.updates ?? []).map(u => u.text)].join('\n\n')} query={query} status={status}
               count={matches.length} onQuery={setQuery} onStatus={setStatus}
               onJump={(id) => setTab('Scope', 'scope-' + id)} />
-            {['Requested', 'Excluded', 'Unmentioned', 'Assumed'].map((group) => {
+            {['Requested', 'Confirmed', 'Excluded', 'Unmentioned', 'Assumed'].map((group) => {
               const rows = matches
                 .filter(
-                  ({ item }) =>
-                    (['Excluded', 'Unmentioned', 'Assumed'].includes(item.status)
-                      ? item.status
-                      : 'Requested') === group,
+                  ({ item }) => {
+                    const shown = effectiveStatus(item)
+                    return (['Confirmed', 'Excluded', 'Unmentioned', 'Assumed'].includes(shown)
+                      ? shown
+                      : 'Requested') === group
+                  },
                 )
               if (!rows.length) return null
               return (
                 <section key={group}>
-                  <h3 className="my-5">{group}</h3>
+                  <div className="scope-group__head">
+                    <h3>{group}</h3>
+                    <span className="scope-group__count" aria-label={`${rows.length} ${rows.length === 1 ? 'requirement' : 'requirements'}`}>
+                      {rows.length}
+                    </span>
+                  </div>
                   {rows.map(({ item, id }) => (
                     <ScopeItem
                       key={id + '-' + item.status}
@@ -327,12 +527,36 @@ export function Workspace({
         )}
         {tab === 'Questions' && (
           <>
+            <div className="flex flex-wrap gap-3 items-center justify-between mb-5">
+              <p className="muted text-sm">
+                {open.length} open · {pendingAnswers.length} awaiting review ·{' '}
+                {flagged.length > 0 && `${flagged.length} flagged · `}
+                {current.questions.filter(q => q.acceptedBy).length} accepted
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {can('acceptAnswer') && pendingAnswers.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn small primary"
+                    onClick={() => commit({ kind: 'acceptAllAnswers' })}
+                  >
+                    <Check size={16} aria-hidden="true" />
+                    Confirm all ({pendingAnswers.length})
+                  </button>
+                )}
+                <button className="btn small" onClick={() => {
+                  setVersion(latest)
+                  setHandoff(true)
+                  setTab('Brief')
+                }}><FileText size={16} /> Developer handoff</button>
+              </div>
+            </div>
             {!open.length && (
               <div className="panel mb-5">
                 No open questions.{' '}
-                <button className="link" onClick={() => setTab('Scope')}>
-                  Review scope
-                </button>
+                {flagged.length && canRevise ? (
+                  <a className="link" href={projectPath + '/new-version'}>Recheck flagged answers</a>
+                ) : <button className="link" onClick={() => setTab('Scope')}>Review scope</button>}
               </div>
             )}
             {current.questions.map((q, i) => {
@@ -340,15 +564,48 @@ export function Workspace({
               return (
                 <article
                   className="panel mb-4"
-                  key={q.item + '-' + q.prompt + '-' + (q.related ?? '')}
+                  key={i + '-' + q.prompt + '-' + (q.askedVersion ?? 1)}
                   id={'question-' + i}
                   tabIndex={-1}
                   aria-label={q.prompt}
                   aria-describedby={'evidence-' + i}
                 >
+                  <div className="muted text-sm mb-3">
+                    Q{i + 1} · Requirement {q.item + 1}{q.related !== undefined && ' + ' + (q.related + 1)}
+                    {q.askedBy && ` · Asked by ${actorName(q.askedBy)} in v${majorNum(q.askedVersion)}`}
+                    {q.generated && ` · AI review v${majorNum(q.askedVersion)}`}
+                  </div>
+                  {q.parent !== undefined && (
+                    <div className="prior-answer">
+                      <button className="link" onClick={() => setTab('Questions', 'question-' + q.parent)}>
+                        Follow-up to Q{q.parent + 1}
+                      </button>
+                      <p className="whitespace-pre-wrap">{current.questions[q.parent].answer}</p>
+                    </div>
+                  )}
                   <QuestionDetails review={current} question={q} evidenceId={'evidence-' + i} />
                   {q.answer ? (
-                    <div className="answer mt-4">{q.answer}</div>
+                    <>
+                      <div className="answer mt-4 whitespace-pre-wrap">{q.answer}</div>
+                      <p className="muted text-sm mt-3">
+                        {q.answeredBy && `Answered by ${actorName(q.answeredBy)} in v${majorNum(q.answeredVersion)} · `}
+                        {q.acceptedBy ? `Accepted by ${actorName(q.acceptedBy)} in v${majorNum(q.acceptedVersion)}` :
+                          needsClarification(q) ? 'Needs clarification' : 'Awaiting review'}
+                      </p>
+                      {q.assessment && <div className="prior-answer">
+                        <strong>AI review v{majorNum(q.assessment.version)} · {q.assessment.result}</strong>
+                        <p>{q.assessment.reason}</p>
+                      </div>}
+                      <div className="flex flex-wrap items-start gap-3 mt-4">
+                        {can('acceptAnswer') && !q.acceptedBy && !needsClarification(q) &&
+                          <button className="btn small primary" onClick={() => commit({ kind: 'acceptAnswer', index: i })}>
+                            <Check size={16} /> Accept answer
+                          </button>}
+                        {can('followUp') && canAsk(current, q.item, q.related) &&
+                          <QuestionComposer question={q} index={i} commit={commit}
+                            suggest={requiresLogin ? undefined : suggest} />}
+                      </div>
+                    </>
                   ) : !can('answer') ? null : isYesNoQuestion(q) ? (
                     <div className="flex gap-2 mt-4">
                       {['Yes', 'No'].map((t) => (
@@ -400,6 +657,7 @@ export function Workspace({
                     {...{ item, id, commit, can }}
                     decision={criterionDecision(p, id)}
                     questionsList={current.questions}
+                    formatName={actorName}
                   />
                 ),
             )}
@@ -408,79 +666,141 @@ export function Workspace({
       </fieldset>
       {tab === 'History' && (
         <>
-          {p.history
-            .map((v, i) => {
-              const afterText = i === 0 ? summarizeSource(v.after).join('\n') : v.after
-              const changedItems = i > 0 && /^(Undo: )?Answered:/.test(v.change)
-                ? v.items
-                    .map((item, id) => ({ item, id, prior: p.history[i - 1].items[id] }))
-                    .filter(({ item, prior }) => prior && prior.text !== item.text)
-                : []
-              return (
-                <article className="panel history-entry mb-4" key={i}>
-                  <header className="history-head">
-                    <div className="history-title">
-                      <div className="history-heading">
-                        <span className="badge history-version">v{i + 1}</span>
-                        <span className="badge history-status" data-state={historyStatus(v, i)}>
-                          {historyStatus(v, i)}
-                        </span>
-                        <h3>{v.change}</h3>
-                      </div>
-                      <p className="history-meta muted">
-                        {v.actor} · {new Date(v.time).toLocaleString()}
-                      </p>
+          {[...versionGroups].reverse().map((group) => {
+            const startEntry = p.history[group.startIndex]
+            const latestEntry = p.history[group.latestIndex]
+            const startAfter = group.startIndex === 0 ? summarizeSource(startEntry.after).join('\n') : startEntry.after
+            const edits = group.indices.slice(1).reverse()
+            return (
+              <article className="panel history-entry mb-4" key={group.number}>
+                <header className="history-head">
+                  <div className="history-title">
+                    <div className="history-heading">
+                      <span className="badge history-version">Version {group.number}</span>
+                      <span className="badge history-status" data-state={historyStatus(startEntry, group.startIndex)}>
+                        {historyStatus(startEntry, group.startIndex)}
+                      </span>
+                      <h3>
+                        {startEntry.change}
+                        {group.actionsCount > 0 && ` · ${group.actionsCount} ${group.actionsCount === 1 ? 'edit' : 'edits'}`}
+                      </h3>
                     </div>
-                    <button
-                      className="btn small history-view"
-                      onClick={() => {
-                        setVersion(i)
-                        setTab('Brief')
-                        window.scrollTo(0, 0)
-                      }}
-                    >
-                      View brief v{i + 1}
-                    </button>
-                  </header>
-                  <div className="history-changes">
-                    {v.before && (
-                      <div className="history-box is-before">
-                        <LabeledText
-                          label="Before · "
-                          text={v.before}
-                          questions={i > 0 ? p.history[i - 1].questions : v.questions}
-                        />
-                      </div>
-                    )}
-                    <div className="history-box is-after">
-                      <LabeledText label="After · " text={afterText} questions={v.questions} />
-                    </div>
+                    <p className="history-meta muted">
+                      {actorName(latestEntry.actor)} · {new Date(latestEntry.time).toLocaleString()}
+                    </p>
                   </div>
-                  {changedItems.length > 0 && (
-                    <div className="history-requirements">
-                      {changedItems.map(({ item, id, prior }) => (
-                        <section className="history-req" key={id}>
-                          <h4>Requirement {id + 1}</h4>
-                          <div className="history-changes">
-                            <div className="history-box is-before">
-                              <LabeledText
-                                label="Before · "
-                                text={prior.text}
-                                questions={p.history[i - 1].questions}
-                              />
-                            </div>
-                            <div className="history-box is-after">
-                              <LabeledText label="After · " text={item.text} questions={v.questions} />
-                            </div>
-                          </div>
-                        </section>
-                      ))}
+                  <button
+                    className="btn small history-view"
+                    onClick={() => {
+                      setShowAllEdits(false)
+                      setVersion(group.latestIndex)
+                      setHandoff(false)
+                      setTab('Brief')
+                      window.scrollTo(0, 0)
+                    }}
+                  >
+                    View brief v{group.number}
+                  </button>
+                </header>
+                <div className="history-changes">
+                  {startEntry.before && (
+                    <div className="history-box is-before">
+                      <LabeledText
+                        label="Before · "
+                        text={startEntry.before}
+                        questions={group.startIndex > 0 ? p.history[group.startIndex - 1].questions : startEntry.questions}
+                      />
                     </div>
                   )}
-                </article>
-              )
-            })
-            .reverse()}
+                  <div className="history-box is-after">
+                    <LabeledText label="After · " text={startAfter} questions={startEntry.questions} />
+                  </div>
+                </div>
+                {edits.length > 0 && (
+                  <details className="history-version-details">
+                    <summary>
+                      Show {edits.length} {edits.length === 1 ? 'edit' : 'edits'} in Version {group.number}
+                    </summary>
+                    <div className="history-version-list">
+                      {edits.map((i) => {
+                        const v = p.history[i]
+                        const changedItems = i > 0 && /^(Undo: )?Answered:/.test(v.change)
+                          ? v.items
+                              .map((item, id) => ({ item, id, prior: p.history[i - 1].items[id] }))
+                              .filter(({ item, prior }) => prior && prior.text !== item.text)
+                          : []
+                        return (
+                          <div className="history-subentry" key={i}>
+                            <div className="history-head">
+                              <div className="history-title">
+                                <div className="history-heading">
+                                  <span className="badge history-version">Edit {i - group.startIndex}</span>
+                                  <span className="badge history-status" data-state={historyStatus(v, i)}>
+                                    {historyStatus(v, i)}
+                                  </span>
+                                  <h4>{v.change}</h4>
+                                </div>
+                                <p className="history-meta muted">
+                                  {actorName(v.actor)} · {new Date(v.time).toLocaleString()}
+                                </p>
+                              </div>
+                              <button
+                                className="btn small history-view"
+                                onClick={() => {
+                                  setShowAllEdits(true)
+                                  setVersion(i)
+                                  setHandoff(false)
+                                  setTab('Brief')
+                                  window.scrollTo(0, 0)
+                                }}
+                              >
+                                View brief
+                              </button>
+                            </div>
+                            <div className="history-changes mt-3">
+                              {v.before && (
+                                <div className="history-box is-before">
+                                  <LabeledText
+                                    label="Before · "
+                                    text={v.before}
+                                    questions={i > 0 ? p.history[i - 1].questions : v.questions}
+                                  />
+                                </div>
+                              )}
+                              <div className="history-box is-after">
+                                <LabeledText label="After · " text={v.after} questions={v.questions} />
+                              </div>
+                            </div>
+                            {changedItems.length > 0 && (
+                              <div className="history-requirements mt-3">
+                                {changedItems.map(({ item, id, prior }) => (
+                                  <section className="history-req" key={id}>
+                                    <h4>Requirement {id + 1}</h4>
+                                    <div className="history-changes">
+                                      <div className="history-box is-before">
+                                        <LabeledText
+                                          label="Before · "
+                                          text={prior.text}
+                                          questions={p.history[i - 1].questions}
+                                        />
+                                      </div>
+                                      <div className="history-box is-after">
+                                        <LabeledText label="After · " text={item.text} questions={v.questions} />
+                                      </div>
+                                    </div>
+                                  </section>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </details>
+                )}
+              </article>
+            )
+          })}
           {versions && versions.length > 1 && (
             <section className="history-versions mt-7" aria-labelledby="history-versions-title">
               <h3 id="history-versions-title" className="mb-3">
@@ -510,7 +830,7 @@ export function Workspace({
                           </h3>
                         </div>
                         <p className="history-meta muted">
-                          {latestEntry.actor} · {new Date(latestEntry.time).toLocaleString()} ·{' '}
+                          {actorName(latestEntry.actor)} · {new Date(latestEntry.time).toLocaleString()} ·{' '}
                           {summarizeSource(saved.source).join(', ')}
                         </p>
                       </div>
@@ -543,7 +863,7 @@ export function Workspace({
                                     <h4>{entry.change}</h4>
                                   </div>
                                   <p className="history-meta muted mb-2">
-                                    {entry.actor} · {new Date(entry.time).toLocaleString()}
+                                    {actorName(entry.actor)} · {new Date(entry.time).toLocaleString()}
                                   </p>
                                   <div className="history-changes">
                                     {entry.before && (
@@ -581,57 +901,70 @@ export function Workspace({
           )}
         </>
       )}
-      {tab === 'Brief' && (
+      {report && (
         <>
+          <div className="no-print flex items-center justify-between flex-wrap gap-3 mb-4">
+            <div className="brief-modes" role="group" aria-label="Brief format">
+              <button aria-pressed={!handoff} onClick={() => setHandoff(false)}>Full brief</button>
+              <button aria-pressed={handoff} onClick={() => setHandoff(true)}>Developer handoff</button>
+            </div>
+            {canRevise &&
+              <button className="btn small primary" disabled={!!pending}
+                onClick={() => { location.hash = projectPath + '/new-version' }}>
+                <Plus size={16} /> Create new version
+              </button>}
+          </div>
           <div className="no-print flex flex-wrap items-center gap-3 mb-6">
-            <select
-              aria-label="Brief version"
-              value={version}
-              onChange={(e) => {
-                const next = Number(e.target.value)
-                setVersion(next)
-                if (compareFrom !== '' && compareFrom >= next) setCompareFrom('')
-              }}
-            >
-              {p.history.map((_, i) => (
-                <option key={i} value={i}>
-                  Version {i + 1}
-                </option>
-              ))}
-            </select>
-            {version > 0 && (
+            <span className="ui-select-wrap is-compact">
               <select
-                aria-label="Compare with version"
-                value={compareFrom}
-                onChange={(e) => setCompareFrom(e.target.value === '' ? '' : Number(e.target.value))}
+                className="ui-select"
+                aria-label="Brief version"
+                value={version}
+                onChange={(e) => setVersion(Number(e.target.value))}
               >
-                <option value="">Compare with…</option>
-                {p.history.slice(0, version).map((_, i) => (
-                  <option key={i} value={i}>
-                    Compare v{i + 1} → v{version + 1}
-                  </option>
-                ))}
+                {showAllEdits
+                  ? p.history.map((entry, i) => (
+                      <option key={i} value={i}>
+                        Version {i + 1} · {historyStatus(entry, i)}
+                      </option>
+                    ))
+                  : versionGroups.map((group) => (
+                      <option key={group.latestIndex} value={group.latestIndex}>
+                        Version {group.number}
+                      </option>
+                    ))}
               </select>
+              <ChevronDown className="ui-select-chevron" size={16} aria-hidden="true" />
+            </span>
+            {hasExtraEdits && (
+              <button
+                type="button"
+                className={'btn small risk-chip' + (showAllEdits ? ' active' : '')}
+                aria-pressed={showAllEdits}
+                onClick={() => {
+                  const next = !showAllEdits
+                  setShowAllEdits(next)
+                  if (!next) {
+                    const group = versionGroups.find(g => version >= g.startIndex && version <= g.latestIndex)
+                    if (group) setVersion(group.latestIndex)
+                  }
+                }}
+              >
+                All edits · {p.history.length}
+              </button>
             )}
+            <button className="btn small primary" disabled={!!exporting} onClick={() => exportReport('PDF')}>
+              <Download size={16} /> {exporting === 'PDF' ? 'Creating PDF…' : 'Download PDF'}
+            </button>
             <button className="btn small" onClick={() => window.print()}>
               <Printer size={16} />
               Print / Save PDF
             </button>
-            <button
-              className="btn small"
-              onClick={async () => {
-                try {
-                  setDownloadError(false)
-                  await (await import('./document')).download(p, version)
-                } catch {
-                  setDownloadError(true)
-                }
-              }}
-            >
+            <button className="btn small" disabled={!!exporting} onClick={() => exportReport('DOCX')}>
               <Download size={16} />
               Download DOCX
             </button>
-            {access?.archiveEnabled && archivedBrief && (
+            {!handoff && access?.archiveEnabled && archivedBrief && (
               <button className="btn small" disabled={!!pending} onClick={async () => {
                 setPending('Retrieving brief…')
                 try { await archivedBrief(version + 1) } finally { setPending('') }
@@ -643,56 +976,24 @@ export function Workspace({
               <p role="alert">Could not create the document. Try again or use Print.</p>
             )}
           </div>
-          {compareFrom !== '' && compareFrom < version && (
-            <section className="panel no-print mb-6 version-diff" aria-label={`Changes from v${compareFrom + 1} to v${version + 1}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h3>Changes · v{compareFrom + 1} → v{version + 1}</h3>
-                <button type="button" className="link" onClick={() => setCompareFrom('')}>
-                  Close comparison
-                </button>
-              </div>
-              <p className="muted text-sm mb-3">
-                v{version + 1} updated by {p.history[version].actor} · {new Date(p.history[version].time).toLocaleString()}
-              </p>
-              {compareVersions(p, compareFrom, version).length === 0 ? (
-                <p className="muted">No content differences between v{compareFrom + 1} and v{version + 1}.</p>
-              ) : (
-                <div className="history-changes">
-                  {compareVersions(p, compareFrom, version).map((entry, idx) => (
-                    <section className="history-req" key={idx}>
-                      <h4>{entry.kind} · {entry.label}</h4>
-                      {entry.before && (
-                        <div className="history-box is-before">
-                          <p className="history-label">Before · </p>
-                          <p className="whitespace-pre-wrap">{entry.before}</p>
-                        </div>
-                      )}
-                      {entry.after && (
-                        <div className="history-box is-after">
-                          <p className="history-label">After · </p>
-                          <p className="whitespace-pre-wrap">{entry.after}</p>
-                        </div>
-                      )}
-                    </section>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
           <article className="panel brief">
-            <h2>
-              {p.name} · Project brief v{version + 1}
-            </h2>
-            <p className="muted text-sm mt-2">
-              {p.history[version].actor} · {new Date(p.history[version].time).toLocaleString()} ·
-              Assumptions, unmentioned suggestions and proposed criteria remain separate from confirmed scope.
-            </p>
-            {brief(p, version).map(([title, lines]) => (
+            <h2>{report.name} · {report.title}</h2>
+            <p className="muted text-sm mt-2">{report.author}</p>
+            <dl className="brief-summary">
+              {report.metrics.map(m => <div key={m.label}><dt>{m.label}</dt><dd>{m.count}</dd></div>)}
+            </dl>
+            <div className="brief-update"><strong>Version update</strong> {report.change}</div>
+            {report.sections.map(({ title, entries }) => (
               <section key={title}>
-                <h3 className="mt-7">{title}</h3>
-                {lines.map((line, i) => (
-                  <div className="structured-item" key={i}>
-                    <StructuredText text={line} questions={p.history[version].questions} />
+                <h3>{title}</h3>
+                {entries.map((entry, i) => (
+                  <div className={'structured-item' + (entry.answer ? ' qa-entry' : '')} key={i}>
+                    <p className={'whitespace-pre-wrap' + (entry.answer ? ' qa-question' : '')}>{entry.text}</p>
+                    {entry.detail && <small>{entry.detail}</small>}
+                    {entry.answer && <>
+                      <p className="qa-answer whitespace-pre-wrap">{entry.answer}</p>
+                      <small data-accepted={entry.accepted}>{entry.decision}</small>
+                    </>}
                   </div>
                 ))}
               </section>
@@ -710,6 +1011,77 @@ type ItemProps = {
   commit: Commit
   can: (kind: Action['kind']) => boolean
   questionsList: Question[]
+}
+
+function QuestionComposer({ question, index, commit, suggest }: {
+  question?: Question
+  index: number
+  commit: Commit
+  suggest?: (question: Question, signal: AbortSignal) => Promise<string>
+}) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [notice, setNotice] = useState('')
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
+  async function generate() {
+    if (!question || !suggest || loading) return
+    const controller = new AbortController()
+    request.current = controller
+    setLoading(true)
+    setNotice('')
+    try {
+      const draft = await suggest(question, controller.signal)
+      if (controller.signal.aborted) return
+      if (draft) setText(draft)
+      else setNotice('No new question suggested. You can still write your own.')
+    } catch (error) {
+      if (!controller.signal.aborted) setNotice(draftError(error))
+    } finally {
+      if (!controller.signal.aborted) setLoading(false)
+    }
+  }
+  if (!editing) return (
+    <button type="button" className="btn small" onClick={() => setEditing(true)}>
+      {question ? 'Ask follow-up' : 'Ask a question'}
+    </button>
+  )
+  return (
+    <form className="w-full" onSubmit={async event => {
+      event.preventDefault()
+      if (text.trim() && await commit({ kind: question ? 'followUp' : 'ask', index, text: text.trim() })) {
+        setText('')
+        setEditing(false)
+      }
+    }}>
+      <label>{question ? 'Follow-up question' : 'Question for the client'}
+        <textarea autoFocus required maxLength={1000} rows={3} value={text} disabled={loading}
+          placeholder="What does the team still need to know?" onChange={event => setText(event.target.value)} />
+      </label>
+      {question && !text && !loading && <button type="button" className="question-suggestion"
+        onClick={() => setText(suggestFollowUp(question))}>
+        <span>Use suggestion</span> {suggestFollowUp(question)}
+      </button>}
+      {suggest && !text && <div className="my-3">
+        <button type="button" className="link" disabled={loading} onClick={generate}>
+          {loading ? 'Drafting…' : 'Suggest with Gemini'}
+        </button>
+        <p className="muted text-sm">Sends the linked requirements and their conversation to Gemini for a draft.</p>
+      </div>}
+      {notice && <p role="status">{notice}</p>}
+      <p className="muted text-sm my-3">Posting reopens the linked requirements for review and clears their current criteria. Earlier versions stay available.</p>
+      <div className="flex gap-3">
+        <button className="btn small primary" disabled={!text.trim()}>Post question</button>
+        <button className="btn small" type="button" onClick={() => {
+          request.current?.abort()
+          setLoading(false)
+          setNotice('')
+          setEditing(false)
+        }}>Cancel</button>
+      </div>
+    </form>
+  )
 }
 
 function StructuredText({ text, questions = [] }: { text: string; questions?: Question[] }) {
@@ -758,12 +1130,25 @@ function ScopeItem({
     if (!editing) setText(item.text)
   }, [editing, item.text])
   const excluded = item.status === 'Excluded'
+  const displayStatus = effectiveStatus(item)
   const linkedQuestions = questionsList.filter((q) => q.item === id || q.related === id)
+  const openCount = linkedQuestions.filter((q) => !q.answer?.trim()).length
   const security = isSecurityRisk(item, linkedQuestions)
   return (
     <article className="panel mb-4" id={'scope-' + id} tabIndex={-1} aria-label={item.text}>
       <div className="flex flex-wrap items-center gap-3 muted text-sm">
-        <span className="badge" data-state={item.status}>{item.status}</span>
+        <span className="badge" data-state={displayStatus}>{displayStatus}</span>
+        {item.status === 'Needs review' && displayStatus === 'Confirmed' && (
+          openCount > 0 ? (
+            <span className="badge" data-state="Ambiguous">
+              {openCount} {openCount === 1 ? 'open question' : 'open questions'}
+            </span>
+          ) : !item.criterion && (
+            <span className="badge" data-state="Unmentioned">
+              Criterion pending
+            </span>
+          )
+        )}
         {security.length > 0 && (
           <span className="badge" data-state="Security" title={security.join(' · ')}>
             Security risk
@@ -771,7 +1156,9 @@ function ScopeItem({
         )}
         {item.category} ·{' '}
         {item.source
-          ? 'Client statement'
+          ? item.status === 'Assumed'
+            ? 'Client assumption'
+            : 'Client statement'
           : item.status === 'Assumed'
             ? 'AI inference'
             : item.status === 'Unmentioned'
@@ -796,6 +1183,8 @@ function ScopeItem({
         </details>
       )}
       <div className="flex flex-wrap gap-4 mt-4 items-center">
+        {!editing && can('ask') && !['Excluded', 'Unmentioned', 'Assumed'].includes(item.status) &&
+          <QuestionComposer index={id} commit={commit} />}
         {blocked ? (
           <button className="link" onClick={questions}>
             Answer questions first →
@@ -867,8 +1256,9 @@ function ScopeItem({
   )
 }
 
-function Criterion({ item, id, commit, can, questionsList, decision }: ItemProps & {
+function Criterion({ item, id, commit, can, questionsList, decision, formatName }: ItemProps & {
   decision?: { status: string; actor: string; time: string }
+  formatName: (actor?: string) => string
 }) {
   const c = item.criterion!
   const [text, setText] = useState(c.text)
@@ -879,7 +1269,7 @@ function Criterion({ item, id, commit, can, questionsList, decision }: ItemProps
         <span className="badge" data-state={c.status}>{c.status}</span>
         {decision && (
           <span className="muted text-sm">
-            {decision.status} by {decision.actor} · {new Date(decision.time).toLocaleString()}
+            {decision.status} by {formatName(decision.actor)} · {new Date(decision.time).toLocaleString()}
           </span>
         )}
       </div>

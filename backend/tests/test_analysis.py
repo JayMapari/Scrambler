@@ -43,6 +43,19 @@ class AnalysisTests(unittest.TestCase):
     def post(self, source=SOURCE):
         return self.client.post(PATH, json={"source": source})
 
+    def test_follow_up_is_an_optional_draft_only(self):
+        path = PATH + "/follow-up"
+        body = {"source": "Which date? As soon as possible."}
+        with patch.dict(os.environ, SCRAMBLER_PREVIEW="0"):
+            self.assertEqual(self.client.post(path, json=body).status_code, 401)
+        self.provider.follow_up.assert_not_awaited()
+        for result in ({"text": "What calendar date can we commit to?"}, {"text": ""}):
+            self.provider.follow_up.return_value = json.dumps(result)
+            self.assertEqual(self.client.post(path, json=body).json(), result)
+        for invalid in ({"text": "ok", "acceptedBy": "owner"}, {"text": "x" * 1001}, {}):
+            self.provider.follow_up.return_value = json.dumps(invalid)
+            self.assertEqual(self.client.post(path, json=body).status_code, 502)
+
     def test_criterion_preview_boundary(self):
         path = "/api/v1/criterion"
         body = {"requirement": SOURCE}
@@ -140,6 +153,101 @@ class AnalysisTests(unittest.TestCase):
         response = self.post(" ".join(item["source"] for item in items))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), draft)
+
+    def test_filters_implementation_detail_and_duplicate_questions(self):
+        items = [
+            {"text": "The password must be checked against the registered user's stored password hash.",
+             "source": "The password must be checked against the registered user's stored password hash.",
+             "category": "Functional", "status": "Needs review"},
+            {"text": "Pages must load quickly.",
+             "source": "Pages must load quickly.",
+             "category": "Non-functional", "status": "Ambiguous"},
+        ]
+        draft = {
+            "items": items,
+            "questions": [
+                {"item": 0, "type": "Missing",
+                 "prompt": "Which hashing algorithm and salt configuration should be used for storing passwords?"},
+                {"item": 0, "type": "Missing",
+                 "prompt": "Should passwords be hashed using bcrypt, Argon2id, or scrypt?"},
+                {"item": 0, "type": "Missing",
+                 "prompt": "What database column types and indexes should store user accounts?"},
+                {"item": 0, "type": "Missing",
+                 "prompt": "Which JWT signing algorithm (HS256 vs RS256) should the backend use?"},
+                {"item": 0, "type": "Missing",
+                 "prompt": "Should users enable multi-factor authentication (MFA) before signing in?"},
+                {"item": 0, "type": "Missing",
+                 "prompt": "Should users enable multi-factor authentication (MFA) before signing in?!"},
+                {"item": 0, "type": "Missing",
+                 "prompt": "What password length and account lockout rules should apply?"},
+                {"item": 0, "type": "Missing", "prompt": "ログインに失敗したらロックしますか？"},
+                {"item": 0, "type": "Missing", "prompt": "管理者はアカウントを削除できますか？"},
+                {"item": 1, "type": "Missing", "prompt": "How fast must pages load"},
+                {"item": 1, "type": "Ambiguous", "prompt": "How fast must pages load?"},
+            ],
+        }
+        self.provider.generate.return_value = json.dumps(draft)
+        with self.assertLogs("uvicorn.error", level="WARNING") as logs:
+            response = self.post(items[0]["source"] + " " + items[1]["source"])
+        self.assertEqual(response.status_code, 200)
+        questions = response.json()["questions"]
+        self.assertEqual(
+            [q["prompt"] for q in questions],
+            [
+                "Should users enable multi-factor authentication (MFA) before signing in?",
+                "What password length and account lockout rules should apply?",
+                "ログインに失敗したらロックしますか？",
+                "管理者はアカウントを削除できますか？",
+                "How fast must pages load?",
+            ],
+        )
+        self.assertEqual(questions[-1]["type"], "Ambiguous")
+        joined = "\n".join(logs.output)
+        self.assertIn("question_filtered", joined)
+        self.assertIn("implementation_detail", joined)
+        self.assertIn("duplicate", joined)
+        self.assertNotIn("hashing algorithm", joined)
+
+    def test_follow_up_filters_implementation_detail_to_empty_string(self):
+        path = PATH + "/follow-up"
+        body = {"source": "Password storage"}
+        self.provider.follow_up.return_value = json.dumps({
+            "text": "Which hashing algorithm and salt length should be used?"
+        })
+        with self.assertLogs("uvicorn.error", level="WARNING"):
+            response = self.client.post(path, json=body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"text": ""})
+
+    def test_version_review_merge_filters_implementation_detail_missing_issues(self):
+        from app.projects import Revision
+        from app.version_review import VersionReview, _merge
+
+        snapshot = Revision.model_validate({
+            "items": [ITEM],
+            "questions": [],
+            "actor": "Jay",
+            "time": "2026-12-30T10:00:00Z",
+            "change": "Created project",
+            "before": "",
+            "after": SOURCE,
+        })
+        review = VersionReview.model_validate({
+            "additions": [{"source": "Users sign in.", "category": "Functional", "excluded": False}],
+            "checks": [],
+            "issues": [
+                {"item": 1, "type": "Missing",
+                 "prompt": "Which hashing algorithm and salt configuration should be used for storing passwords?"},
+                {"item": 1, "type": "Missing",
+                 "prompt": "Should users verify their email address before signing in?"},
+            ],
+        })
+        with self.assertLogs("uvicorn.error", level="WARNING"):
+            merged = _merge(snapshot, 2, "Jay", "Users sign in.", review)
+        self.assertEqual(
+            [q.prompt for q in merged.questions],
+            ["Should users verify their email address before signing in?"],
+        )
 
     def test_strips_followup_from_non_yes_no_questions(self):
         draft = {

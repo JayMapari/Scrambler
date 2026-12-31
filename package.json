@@ -14,15 +14,17 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
-    "@fontsource-variable/space-grotesk": "^5.2.5",
     "@fontsource-variable/dm-sans": "^5.2.5",
+    "@fontsource-variable/space-grotesk": "^5.2.5",
     "docx": "^9.5.1",
     "lucide-react": "^0.562.0",
+    "pdfmake": "0.3.16",
     "react": "^19.2.3",
     "react-dom": "^19.2.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.18",
+    "@types/pdfmake": "^0.3.6",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.2",

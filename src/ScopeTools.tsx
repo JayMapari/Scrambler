@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { ChevronDown } from './icons'
-import type { Review, Status } from './model'
+import { effectiveStatus, type Review, type Status } from './model'
 import './scope-tools.css'
 
 interface ScopeToolsProps {
@@ -61,6 +61,27 @@ export function ScopeTools({
   // Ignore a chooser from a previous review/source, even if its offsets match.
   const selected = selection && excerpts.includes(selection) ? selection : null
   const active = query.length > 0 || status !== 'All'
+  const statusCounts = useMemo(() => {
+    const counts: Record<Status, number> = {
+      'Needs review': 0,
+      Ambiguous: 0,
+      Conflicting: 0,
+      Confirmed: 0,
+      Excluded: 0,
+      Unmentioned: 0,
+      Assumed: 0,
+    }
+    for (const item of review.items) counts[effectiveStatus(item)] += 1
+    return counts
+  }, [review.items])
+  const emptyMessage =
+    status !== 'All' && statusCounts[status] === 0
+      ? status === 'Confirmed'
+        ? 'No confirmed requirements yet. Clear client statements and confirmed requirements appear here.'
+        : status === 'Assumed'
+          ? 'No assumed requirements in this version. Stated assumptions and AI inferences appear here.'
+          : `No ${status.toLowerCase()} requirements in this version.`
+      : 'No matching requirements. Try clearing the filters.'
   let cursor = 0
 
   return (
@@ -86,7 +107,13 @@ export function ScopeTools({
               onChange={(event) => onStatus(event.currentTarget.value as Status | 'All')}
             >
               {statuses.map((value) => (
-                <option key={value} value={value}>{value === 'All' ? 'All statuses' : value}</option>
+                <option
+                  key={value}
+                  value={value}
+                  data-count={value === 'All' ? review.items.length : statusCounts[value]}
+                >
+                  {value === 'All' ? 'All statuses' : value}
+                </option>
               ))}
             </select>
             <ChevronDown className="scope-tools__chevron" size={16} aria-hidden="true" />
@@ -101,7 +128,7 @@ export function ScopeTools({
           Clear filters
         </button>
         <p className="scope-tools__count" role="status" aria-live="polite" aria-atomic="true">
-          {count === 0 ? 'No matching requirements. Try clearing the filters.' :
+          {count === 0 ? emptyMessage :
             `${count} of ${review.items.length} requirements`}
         </p>
       </div>

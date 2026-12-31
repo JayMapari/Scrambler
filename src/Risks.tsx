@@ -54,7 +54,7 @@ export function QuestionDetails({ review, question, evidenceId, headingLevel = '
         )}
         <span className="muted text-sm">
           {answer
-            ? `Resolved · ${impact(review, question)} impact (advisory)`
+            ? `${question.acceptedBy ? 'Accepted' : 'Answered'} · ${impact(review, question)} impact (advisory)`
             : `Open · ${impact(review, question)} impact (advisory)`}
         </span>
       </div>
@@ -239,12 +239,13 @@ export function Risks({
       })}
       {resolved.length > 0 && (
         <details className="resolved-questions">
-          <summary>Resolved questions · {resolved.length}</summary>
+          <summary>Answered questions · {resolved.length}</summary>
           <div className="resolved-questions-list">
             {resolved.map(({ question, index }) => (
               <article className="resolved-question" key={index}>
                 <QuestionDetails review={review} question={question} headingLevel="h4" />
                 <p className="answer mt-3">{question.answer}</p>
+                <button className="link mt-3" onClick={() => answer(index)}>Review answer</button>
               </article>
             ))}
           </div>

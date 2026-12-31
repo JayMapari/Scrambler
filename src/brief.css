@@ -1,0 +1,77 @@
+.brief-modes {
+  display: inline-flex;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.brief-modes button {
+  padding: 9px 14px;
+  font-weight: 600;
+  color: var(--mute);
+  font-size: 14px;
+  border-radius: 10px;
+}
+.brief-modes [aria-pressed=true] {
+  background: color-mix(in srgb, var(--brand) 19%, var(--surface));
+  color: var(--accent);
+}
+.brief-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 24px 0 16px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--line);
+}
+.brief-summary div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: end;
+  background: var(--raised);
+  padding: 14px;
+}
+.brief-summary dt, .brief small { font-size: 14px; color: var(--mute); }
+.brief-summary dd { font: 500 28px var(--display); color: var(--accent); }
+.brief-update { font-size: 15px; color: var(--text); }
+.brief-update strong { margin-right: 10px; color: var(--ink); }
+.brief section { margin-top: 30px; }
+.brief h3 { padding-bottom: 10px; margin-bottom: 14px; color: var(--accent); border-bottom: 1px solid var(--line); }
+.brief .qa-entry .qa-question { color: var(--ink); font-weight: 600; font-size: 16px; }
+.brief .qa-entry .qa-answer { padding: 6px 0; }
+.brief [data-accepted=true] { color: var(--success); }
+.prior-answer, .question-suggestion {
+  display: block;
+  padding: 12px 16px;
+  margin: 8px 0 16px;
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  text-align: left;
+  font-size: 15px;
+}
+.question-suggestion span { display: block; font-weight: 600; color: var(--accent); margin-bottom: 4px; }
+@media screen and (max-width: 570px) {
+  .brief-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media print {
+  .brief {
+    --accent: #483593;
+    --ink: #161626;
+    --mute: #45455c;
+    --text: #222238;
+    --success: #006052;
+    --line: #ccccdf;
+    --raised: white;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+  .brief h2 { font-size: 22pt; }
+  .brief h3 { font-size: 14pt; }
+  .brief-summary { border: 1px solid var(--line); background: white; break-inside: avoid; }
+  .brief-summary div { padding: 9px; }
+  .brief-summary dt, .brief small { font-size: 9pt; }
+  .brief .structured-item { break-inside: avoid; }
+  .brief .qa-entry .qa-question, .brief .qa-entry .qa-answer { font-size: 11pt; }
+}

@@ -1,8 +1,20 @@
 import type { Project } from './model'
 
+export type WorkspacePage = 'scope' | 'brief' | 'new-version' | 'compare'
+export function workspaceRoute(hash: string): { route: string; page: WorkspacePage } {
+  const match = /^(#(?:example|(?:account|project)\/[^/]+))\/(brief|new-version|compare)$/.exec(hash)
+  if (!match || match[1] === '#account/new') return { route: hash, page: 'scope' }
+  return { route: match[1], page: match[2] as WorkspacePage }
+}
+
+export type ReviewMode = 'both' | 'answers' | 'requirements'
 export type Decision =
   | { kind: 'undo' }
-  | { kind: 'answer' | 'edit' | 'propose'; index: number; text: string }
+  | { kind: 'acceptAllAnswers' }
+  | { kind: 'confirmAll' }
+  | { kind: 'revise'; text?: string; mode?: ReviewMode }
+  | { kind: 'answer' | 'edit' | 'propose' | 'ask' | 'followUp'; index: number; text: string }
+  | { kind: 'acceptAnswer'; index: number; text?: never }
   | { kind: 'confirm' | 'exclude' | 'approve' | 'reject'; index: number; text?: never }
 export type Action = Decision & { version: number }
 export interface Summary {
@@ -10,6 +22,7 @@ export interface Summary {
   name: string
   version: number
   time: string
+  display_version?: number
 }
 
 export type Role = 'client' | 'manager' | 'developer' | 'viewer'
@@ -17,6 +30,7 @@ export interface Access {
   subject: string
   role: Role | 'owner'
   members: { subject: string; role: Role }[]
+  names?: Record<string, string>
   actions: (Action['kind'] | 'archive')[]
   archiveEnabled: boolean
 }
@@ -64,8 +78,6 @@ export function projectApi(token: string) {
     list: (signal: AbortSignal) => request<Summary[]>('/projects', signal),
     read: (id: string, signal: AbortSignal) => request<Project>(path(id), signal),
     access: (id: string, signal: AbortSignal) => request<Access>(path(id) + '/access', signal),
-    grant: (id: string, subject: string, role: Role | null, signal: AbortSignal) =>
-      request<Access>(path(id) + '/access', signal, { subject, role }),
     async brief(id: string, version: number, archive: boolean, signal: AbortSignal) {
       try {
         const result = await send(path(id) + '/briefs/' + version, signal, archive ? {} : undefined)

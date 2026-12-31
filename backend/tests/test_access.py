@@ -75,6 +75,36 @@ class SharedProjectTests(ProjectFixture):
         self.assertEqual(len(history), 5)
         self.assertTrue(all(r["actor"] == "member" for r in history[1:]))
 
+    def test_developer_review_and_client_follow_up(self):
+        def act(kind, version, text=None, index=0):
+            body = dict(kind=kind, index=index, version=version)
+            if text is not None:
+                body["text"] = text
+            return self.client.post(self.actions, json=body)
+
+        self.grant("developer")
+        self.assertEqual(act("ask", 1, "Who can see the catalog?").status_code, 200)
+        self.assertEqual(act("acceptAnswer", 2).status_code, 422)
+        self.assertEqual(act("answer", 2, "Members").status_code, 403)
+        self.owner = self.creator
+        self.assertEqual(act("answer", 2, "Members").status_code, 200)
+        self.grant("client")
+        self.assertEqual(act("acceptAnswer", 3).status_code, 403)
+        self.grant("developer")
+        self.assertEqual(act("followUp", 3, "Which members?").status_code, 200)
+        self.assertEqual(act("followUp", 4, "Which members?").status_code, 422)
+        self.assertEqual(act("acceptAnswer", 3).status_code, 409)
+        self.grant("client")
+        self.assertEqual(act("answer", 4, "Active members", 1).status_code, 200)
+        self.grant("developer")
+        history = act("acceptAnswer", 5, index=1).json()["history"]
+        self.assertEqual(len(history), 6)
+        reply = history[-1]["questions"][1]
+        self.assertEqual((reply["parent"], reply["askedVersion"], reply["answeredVersion"]), (0, 4, 5))
+        self.assertEqual((reply["acceptedBy"], reply["acceptedVersion"]), ("member", 6))
+        self.assertNotIn("acceptedBy", history[4]["questions"][1])
+        self.assertEqual(act("acceptAnswer", 6, index=1).status_code, 422)
+
     def test_revoked_during_generation(self):
         self.grant("client")
         async def revoke(requirement):

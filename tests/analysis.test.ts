@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isDraft, requestAnalysis, requestCriterion } from '../src/analysis.ts'
+import { isDraft, requestAnalysis, requestCriterion, requestRevision } from '../src/analysis.ts'
 
 const source = 'Launch May 1. Assets arrive May 8.'
 const items = ['Launch May 1.', 'Assets arrive May 8.'].map((text) => ({
@@ -65,4 +65,66 @@ test('confirmation sends only current wording and accepts only criterion text', 
     { text: proposal, status: 'Approved' }, { text: proposal, actor: 'owner' }]) {
     await assert.rejects(requestCriterion(requirement, signal), /Invalid criterion/)
   }
+})
+
+test('requestRevision accepts grounded PDF answers for open questions and rejects ungrounded answers', async (t) => {
+  const signal = new AbortController().signal
+  const snapshot = {
+    actor: 'Jay',
+    time: '2026-12-30T10:00:00Z',
+    change: 'Created project',
+    before: '',
+    after: 'Users sign in.',
+    items: [{ text: 'Users sign in.', source: 'Users sign in.', category: 'Functional', status: 'Needs review' as const }],
+    questions: [
+      { item: 0, type: 'Missing' as const, prompt: 'Which login methods are needed?' },
+      { item: 0, type: 'Missing' as const, prompt: 'Is MFA required?' },
+    ],
+  }
+  const pdfText = '[Answers.pdf]\nEmail and Google sign-in.\nYes, MFA is required for admins.'
+  const validRevision = {
+    ...snapshot,
+    change: 'Requirements reviewed',
+    before: 'Version 1',
+    after: '0 requirements added · 2 answers recorded · 2 answers checked · 0 flagged · 0 open questions',
+    items: [{
+      ...snapshot.items[0],
+      text: 'Users sign in.\nWhich login methods are needed?\nEmail and Google sign-in.\nIs MFA required?\nYes, MFA is required for admins.',
+    }],
+    questions: [
+      {
+        ...snapshot.questions[0],
+        answer: 'Email and Google sign-in.',
+        answeredBy: 'Jay',
+        answeredVersion: 2,
+        assessment: { result: 'Valid' as const, reason: 'Specific login methods.', version: 2 },
+      },
+      {
+        ...snapshot.questions[1],
+        answer: 'Yes, MFA is required for admins.',
+        answeredBy: 'Jay',
+        answeredVersion: 2,
+        assessment: { result: 'Valid' as const, reason: 'Clear MFA policy.', version: 2 },
+      },
+    ],
+  }
+  let output: unknown = validRevision
+  t.mock.method(globalThis, 'fetch', async () => Response.json(output))
+  const accepted = await requestRevision(snapshot, 1, pdfText, signal)
+  assert.equal(accepted.questions[0].answer, 'Email and Google sign-in.')
+
+  output = {
+    ...validRevision,
+    questions: [
+      { ...validRevision.questions[0], answer: 'Invented answer not in PDF' },
+      validRevision.questions[1],
+    ],
+  }
+  await assert.rejects(requestRevision(snapshot, 1, pdfText, signal), /Incomplete review/)
+
+  output = {
+    ...validRevision,
+    items: [{ ...validRevision.items[0], text: 'Tampered text.' }],
+  }
+  await assert.rejects(requestRevision(snapshot, 1, pdfText, signal), /Invalid revision/)
 })

@@ -1,3 +1,4 @@
+import asyncio
 import os
 from collections.abc import Awaitable
 from typing import Annotated, TypeVar
@@ -18,13 +19,14 @@ from .local_auth import (
     get_local_user, local_auth_enabled, login_user, logout_token, signup_user,
 )
 from .projects import (
-    Project, ProjectRequest, StaleVersion, Summary,
-    create_project, delete_project, get_project, list_projects, read_target,
+    Project, ProjectRequest, Revision, StaleVersion, Summary,
+    create_project, delete_project, get_project, list_projects, read_snapshot, read_target, read_targets,
 )
-from .schemas import AnalysisRequest, CriterionDraft, CriterionRequest, ExtractedText, Review
+from .schemas import AnalysisRequest, CriterionDraft, CriterionRequest, ExtractedText, FollowUpDraft, Review
 from .service import (AnalysisFailed, Provider, ProviderUnavailable, UnreadableAttachment,
-                      analyze, draft_criterion, extract_text)
+                      analyze, draft_criterion, draft_follow_up, extract_text)
 from .workflow import Action
+from .version_review import BrowserReview, review_version
 
 router = APIRouter(prefix="/api/v1")
 Actor = Annotated[str, Depends(current_user)]
@@ -118,7 +120,21 @@ async def criterion(request: CriterionRequest, provider: Analyzer) -> CriterionD
     return await validated_draft(draft_criterion(request.requirement, provider))
 
 
-Draft = TypeVar("Draft", Review, CriterionDraft, ExtractedText)
+@router.post("/analysis/follow-up", dependencies=[Depends(authorize_analysis)])
+async def follow_up(request: AnalysisRequest, provider: Analyzer) -> FollowUpDraft:
+    return await validated_draft(draft_follow_up(request.source, provider))
+
+
+@router.post("/analysis/revision", dependencies=[Depends(authorize_analysis)], response_model_exclude_none=True)
+async def review_browser_project(request: BrowserReview, provider: Analyzer) -> Revision:
+    try:
+        return await validated_draft(review_version(request.snapshot, request.version, request.snapshot.actor,
+                                                    request.text, provider, mode=request.mode))
+    except ValueError:
+        raise HTTPException(422, "Invalid revision request.") from None
+
+
+Draft = TypeVar("Draft", Review, CriterionDraft, ExtractedText, FollowUpDraft, Revision)
 
 
 async def validated_draft(request: Awaitable[Draft]) -> Draft:
@@ -175,6 +191,22 @@ async def apply_action(
 ) -> Project:
     try:
         proposal = None
+        if action.kind == "revise":
+            snapshot = await run_in_threadpool(read_snapshot, engine, actor, project_id, action)
+            reviewed = await validated_draft(review_version(Revision.model_validate(snapshot), action.version,
+                                                            actor, action.text or "", provider,
+                                                            mode=action.mode or "both"))
+            return await run_in_threadpool(get_project, engine, actor, project_id, action, reviewed=reviewed)
+        if action.kind == "confirmAll":
+            targets = await run_in_threadpool(read_targets, engine, actor, project_id, action)
+            semaphore = asyncio.Semaphore(3)
+
+            async def draft_one(index: int, text: str) -> tuple[int, CriterionDraft]:
+                async with semaphore:
+                    return index, await validated_draft(draft_criterion(text, provider))
+
+            proposals = dict(await asyncio.gather(*(draft_one(index, text) for index, text in targets)))
+            return await run_in_threadpool(get_project, engine, actor, project_id, action, proposals=proposals)
         if action.kind == "confirm":
             requirement = await run_in_threadpool(read_target, engine, actor, project_id, action)
             proposal = await validated_draft(draft_criterion(requirement, provider))
